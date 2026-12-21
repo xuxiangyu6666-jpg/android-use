@@ -115,8 +115,9 @@ Tap **Stop** in the app or in the notification to abort.
   `getprop`, `dumpsys battery`, `settings get`, `pm list` and `wm size`. Commands run directly, not
   through `sh -c`, so `;`, `|` and `$(…)` can't chain anything.
 - **`shell`** is off by default; turn it on in **Settings**. It runs any other command, with a
-  reason the agent must give. Destructive commands (`rm`, `pm uninstall`/`clear`, `reboot`,
-  `content delete`, factory reset, anything touching Shizuku or Android Use) are always refused.
+  reason the agent must give. Every script goes through review as a whole. A pattern filter also
+  rejects known destructive commands. Shell access grants broad device permissions and the filter
+  cannot establish the safety of arbitrary programs.
 
 Shell commands and messages to recipients that your task doesn't name are **sensitive actions**:
 
@@ -126,6 +127,46 @@ Shell commands and messages to recipients that your task doesn't name are **sens
   unrelated ones or ones prompted by on-screen content (prompt injection), and asks you when unsure.
 - **Always ask me**: every sensitive action waits for you to tap **Approve** or **Deny**, either in
   the notification or in the app. Unanswered requests are denied after 3 minutes.
+
+### Scripting the phone
+
+Enable **Allow shell commands** to let the agent combine Android shell utilities with
+the built-in `au` function. One script runs in one model turn. Each call gets a fresh
+`sh` process with a 30-second default timeout (`timeout_seconds` up to 120). Use
+portable shell syntax. Installed utilities vary by Android version. Check with
+`command -v` or `toybox` before relying on an optional command.
+
+For example, the agent can wait for an export and inspect its status file locally.
+
+```sh
+set -e
+au tap-text Export
+au wait text 'Export complete' 20
+until grep -Fq -e ready /sdcard/Download/status.txt 2>/dev/null; do
+    sleep 0.5
+done
+au key back
+```
+
+| Goal | Commands |
+| --- | --- |
+| Read live accessibility labels and positions | `au ui`, `au ui \| grep -F 'Export'` |
+| Launch or identify an app | `au launch 'Maps'`, `au package`, `au wait package com.example.app 10` |
+| Tap a unique, exact label or use screenshot coordinates | `au tap-text 'Open'`, `au tap 100 200`, `au hold 100 200` |
+| Swipe, append to a focused field or press a key | `au swipe 200 800 200 300 250`, `au type 'hello'`, `au key back` |
+| Wait for text, disappearance or a stable layout | `au wait text 'Ready' 10`, `au wait gone 'Loading' 10`, `au wait stable 5` |
+| Compare a rectangle with the last model screenshot | `au wait region_changed 20,100,300,80 10` |
+| Delay or check files | `sleep 5`, `test -f "$file"`, `grep -Fq -e ready "$file"` |
+
+Use `&&`, `set -e` or explicit status checks to stop dependent actions after a failure.
+Keep commands in the foreground and make one `au` call at a time. Arguments must be
+single lines. File descriptors 3 and 4 are reserved. The shell returns an exit status
+and up to 6,000 characters of combined output. The agent gets a fresh screenshot
+after the turn. No extra software needs to be installed on the phone.
+
+`au` uses the existing Shizuku automation connection. Coordinates refer to the
+agent's scaled screenshot. Native `input` uses physical display coordinates.
+Avoid starting a second `uiautomator dump` session while Android Use is connected.
 
 ## CI/CD
 
@@ -170,7 +211,7 @@ On each turn, the model gets a downscaled screenshot plus a numbered list of on-
 
 `batch`, `tap`, `type_text`, `fill_form`, `scroll`, `scroll_to`, `swipe`, `press_key`, `launch_app`,
 `list_apps`, `open_uri`, `open_settings`, `compose_sms`, `compose_email`, `shell_read`, `shell`,
-`wait`, `wait_for`, `wait_file`, `save_note`, `finish`
+`wait`, `wait_for`, `save_note`, `finish`
 
 The tools are designed to save model round trips:
 
@@ -182,7 +223,7 @@ The tools are designed to save model round trips:
 The agent checks for a stable layout after UI actions. Read-only calls skip this step.
 Traces record `settleMs` separately from observation and model timings.
 
-### Waiting inside a batch
+### Waiting inside a batch with shell access off
 
 For example, the agent can tap Export, wait up to 30 seconds for "Export complete",
 then press Back in a single turn. A timeout stops the sequence before Back. All waits
@@ -196,10 +237,6 @@ run locally and accept positive durations up to 120 seconds per action.
   a rectangle (x, y, width, height in screenshot pixels) with the last screenshot
   the agent saw. It triggers when at least 1% of pixels differ by 24 or more in any
   RGB channel. Animations can trigger it too.
-- `wait_file(path="/sdcard/Download/status.txt", text="ready", seconds=30)`
-  checks for a literal, case-sensitive substring. Null text checks for a regular file.
-  This requires shell access and passes through the sensitive action review once.
-  Only the match status is returned.
 
 UI actions, screenshots and accessibility reads use the foreground display. A task
 can keep running in a service, but the owner and the agent share that display.

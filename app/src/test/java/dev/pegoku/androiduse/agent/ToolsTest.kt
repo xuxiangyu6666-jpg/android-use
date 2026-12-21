@@ -41,7 +41,7 @@ class ToolsTest {
     }
 
     @Test
-    fun waitsAreBatchableAndFileChecksRequireShell() {
+    fun structuredWaitsAreOnlyNeededWithoutShell() {
         for (enabled in listOf(false, true)) {
             val definitions = Tools.definitions(enabled).associate {
                 it.jsonObject["name"]!!.jsonPrimitive.content to it.jsonObject
@@ -51,17 +51,18 @@ class ToolsTest {
             val fields = batch.getValue("properties").jsonObject.getValue("actions").jsonObject
                 .getValue("items").jsonObject.getValue("properties").jsonObject
             val actions = fields.getValue("action").jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }
-            for (name in listOf("wait", "wait_for", "wait_file")) {
-                assertEquals(enabled || name != "wait_file", name in definitions)
+            for (name in listOf("wait", "wait_for")) {
+                assertEquals(!enabled, name in definitions)
                 assertEquals(name in definitions, name in actions)
             }
-            assertEquals(enabled, "path" in fields)
+            assertEquals(!enabled, "condition" in fields)
+            assertFalse("wait_file" in definitions || "wait_file" in actions)
         }
     }
 
     @Test
     fun batchActionsAreAllExecutableTools() {
-        val names = tools.map { it["name"]!!.jsonPrimitive.content }.toSet() + "long_press"
+        val names = Tools.definitions(false).map { it.jsonObject["name"]!!.jsonPrimitive.content }.toSet() + "long_press"
         assertTrue(Tools.BATCH_ACTIONS.all { it in names })
         assertFalse("finish must not be batchable" , "finish" in Tools.BATCH_ACTIONS)
     }

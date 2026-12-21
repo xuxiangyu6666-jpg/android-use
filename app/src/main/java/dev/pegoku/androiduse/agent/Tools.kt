@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -97,7 +99,7 @@ object Tools {
         put("description", description)
     }
 
-    val WAITS = setOf("wait", "wait_for", "wait_file")
+    val WAITS = setOf("wait", "wait_for")
     private val conditions = listOf("text", "gone", "package", "stable", "region_changed")
     private const val TARGET = "Text or description substring (case-insensitive), exact package, or x,y,width,height in screenshot pixels for region_changed. Null for stable."
     private const val SECONDS = "Duration for wait, timeout for conditions. Positive, up to 120 seconds."
@@ -129,15 +131,16 @@ object Tools {
                             "clear_first" to nullable("boolean", "type_text: replace the field's content."),
                             "submit" to nullable("boolean", "type_text: press Enter afterwards."),
                             "key" to nullable("string", "press_key: key name."),
-                            "seconds" to nullable("number", SECONDS),
-                            "condition" to nullable("string", "wait_for: ${conditions.joinToString()}. Use text for the target. $TARGET"),
                             "direction" to nullable("string", "scroll / scroll_to: up, down, left or right."),
                         )
-                        if (shellEnabled) fields["path"] = nullable("string", "wait_file: absolute file path. Set text to a literal substring or null for existence.")
+                        if (!shellEnabled) {
+                            fields["seconds"] = nullable("number", SECONDS)
+                            fields["condition"] = nullable("string", "wait_for: ${conditions.joinToString()}. Use text for the target. $TARGET")
+                        }
                         putJsonObject("properties") {
                             putJsonObject("action") {
                                 put("type", "string")
-                                putJsonArray("enum") { BATCH_ACTIONS.filter { shellEnabled || it != "wait_file" }.forEach { add(JsonPrimitive(it)) } }
+                                putJsonArray("enum") { BATCH_ACTIONS.filter { !shellEnabled || it !in WAITS }.forEach { add(JsonPrimitive(it)) } }
                             }
                             fields.forEach { (name, schema) -> put(name, schema) }
                         }
@@ -161,23 +164,18 @@ object Tools {
 
     private val shell = tool(
         "shell",
-        "Run a shell command (adb shell, as the shell user) to change something quickly, e.g. `cmd uimode night yes` or `svc wifi enable`. " +
-            "Sensitive: it is checked against the owner's task and may need their approval. Destructive commands are always refused. " +
-            "Prefer UI actions or other tools when they are just as quick.",
-        Param("command", "string", "The command line (sh syntax)."),
-        Param("reason", "string", "Why this command is needed for the owner's task."),
+        "Run a reviewed multi-line Android sh script as the Shizuku shell user. Supports loops, pipes, sleep, grep, test, " +
+            "am, pm, dumpsys, settings, cmd and a built-in au function using screenshot coordinates: ${DeviceScript.HELP}. " +
+            "au commands return zero on success. Use sequentially, with single-line arguments. Output limited to 6000 characters.",
+        Param("command", "string", "Foreground sh script. No Bash dependencies, background jobs or interactive input."),
+        Param("reason", "string", "What this script does and why the task requires it."),
+        Param("timeout_seconds", optNumber, "Overall limit up to 120 seconds, null for 30."),
     )
 
     /** All tools; the free-form shell tool is only offered when the owner enabled it. */
     fun definitions(shellEnabled: Boolean): JsonArray = buildJsonArray {
         add(batch(shellEnabled))
-        if (shellEnabled) add(tool(
-            "wait_file", "Wait for a regular file to appear or contain literal text. Requires shell review. Returns match status only.",
-            Param("path", "string", "Absolute device file path."),
-            Param("text", optString, "Case-sensitive single-line substring or null for existence."),
-            Param("seconds", "number", SECONDS),
-        ))
-        base.forEach { add(it) }
+        base.forEach { if (!shellEnabled || it.jsonObject["name"]?.jsonPrimitive?.content !in WAITS) add(it) }
         add(shellRead)
         if (shellEnabled) add(shell)
     }

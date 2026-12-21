@@ -275,6 +275,17 @@ class Device(private val context: Context) {
         return i.width() * i.height().toFloat() / smaller
     }
 
+    internal suspend fun liveTree(): UiTree = dumpUi(fastOnly = true).also { currentTree = it }
+
+    internal suspend fun tapLabel(label: String): String {
+        require(label.isNotBlank())
+        val matches = liveTree().elements.filter { e ->
+            e.enabled && listOf(e.text, e.description, e.label).any { it.equals(label, ignoreCase = true) }
+        }
+        val target = matches.singleOrNull() ?: error("Expected one enabled match, found ${matches.size}")
+        return tapDevice(target.bounds.centerX(), target.bounds.centerY(), false)
+    }
+
     suspend fun tapElement(id: Int, long: Boolean = false): String {
         val b = element(id).bounds
         return tapDevice(b.centerX(), b.centerY(), long)

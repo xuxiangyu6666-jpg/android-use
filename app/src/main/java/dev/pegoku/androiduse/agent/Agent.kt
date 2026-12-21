@@ -263,12 +263,11 @@ class Agent(
                 "Not an allowlisted read-only command." + if (shellEnabled) " Use the shell tool instead." else " Use the UI instead."
             } else formatShell(ShizukuShell.exec(argv, 15_000))
         }
-        "shell" -> runShell(a.str("command") ?: error("command is required"), a.str("reason").orEmpty())
+        "shell" -> runShell(a.str("command") ?: error("command is required"), a.str("reason").orEmpty(), a.num("timeout_seconds"))
         in Tools.WAITS -> {
             val ms = Waits.millis(a.num("seconds") ?: error("seconds is required"))
             val matched = when (name) {
                 "wait" -> { delay(ms); true }
-                "wait_file" -> waitFile(a, ms)
                 else -> device.waitFor(a.str("condition") ?: error("condition is required"), a.str("text"), ms)
             }
             // A successful UI poll already refreshed the tree. Other waits still
@@ -335,40 +334,16 @@ class Agent(
         return results.joinToString("\n")
     }
 
-    private suspend fun waitFile(a: JsonObject, timeoutMs: Long): Boolean {
-        check(shellEnabled) { "Shell access is disabled" }
-        val path = a.str("path") ?: error("Missing file path")
-        val text = a.str("text")
-        require(path.startsWith('/') && path.none(Char::isISOControl)) { "Expected absolute file path" }
-        require(text == null || text.isNotEmpty() && text.none(Char::isISOControl)) { "Expected single-line text" }
-        ShellPolicy.forbiddenReason(path)?.let { error(it) }
-        val action = "Check file ${JsonPrimitive(path)} " +
-            (text?.let { "for literal ${JsonPrimitive(it)}" } ?: "for existence") + " for up to ${timeoutMs}ms"
-        val decision = guard.check(action, "Wait for a file condition", stepLog, screenText())
+    private suspend fun runShell(command: String, reason: String, timeout: Double?): String {
+        check(shellEnabled) { "The shell tool is disabled" }
+        val ms = Waits.millis(timeout ?: 30.0)
+        require(command.isNotBlank() && reason.isNotBlank()) { "Command and reason required" }
+        ShellPolicy.forbiddenReason(command)?.let { error(it) }
+        // Only shell_read can skip review. A shell program cannot be classified by its first words.
+        val decision = guard.check("Run Android sh script (limit ${ms}ms):\n$command", reason, stepLog, screenText())
         check(decision.allowed) { decision.message }
-        // Fixed script, with path and search string passed only as positional arguments.
-        val script = """[ -f "$1" ] || exit 1
-            |[ "$#" -eq 1 ] || grep -qF -e "$2" "$1"
-        """.trimMargin()
-        val argv = listOf("sh", "-c", script, "wait_file", path) + listOfNotNull(text)
-        return Waits.until(timeoutMs, intervalMs = 500) { remaining ->
-            when (ShizukuShell.exec(argv, minOf(remaining, 2000)).exitCode) {
-                0 -> true
-                1, 124 -> false
-                else -> error("Could not check the file")
-            }
-        }
-    }
-
-    private suspend fun runShell(command: String, reason: String): String {
-        if (!shellEnabled) return "The shell tool is disabled."
-        ShellPolicy.forbiddenReason(command)?.let { return it }
-        val readOnly = runCatching { ShellPolicy.isReadOnly(ShellPolicy.tokenize(command)) }.getOrDefault(false)
-        if (!readOnly) {
-            val decision = guard.check("Run shell command: `$command`", reason, stepLog, screenText())
-            if (!decision.allowed) return decision.message
-        }
-        return formatShell(device.shell(command, 30_000))
+        val result = DeviceScript(device).run(command, ms)
+        return if (result.ok) formatShell(result) else "Error: ${formatShell(result)}"
     }
 
     private fun formatShell(result: dev.pegoku.androiduse.shell.ShellResult): String {
@@ -491,9 +466,9 @@ class Agent(
             You are Android Use, an agent that operates an Android phone (${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}) on behalf of its owner to complete the task they give you. Current time: $now. Device locale: ${Locale.getDefault().toLanguageTag()}.
 
             After your actions you receive a fresh screenshot and a list of on-screen UI elements, each with an [id], class, text, flags and its centre @(x,y) in screenshot pixels. Work quickly: every round trip costs the user time, so use as few turns as possible.
-            - Batch aggressively with the batch tool: whenever you can predict the next few actions without seeing the screen in between, put them all in ONE batch call. Examples: tap "New contact" then type into fields; type a message then tap Send; dismiss two dialogs; tap a search field and type the query with submit=true; launch an app then tap something you know will be there. Stop the batch only at an action that opens a screen whose contents you need to see first. Aim for 2-6 actions per turn.
+            - For predictable, unconditional UI actions use one batch call. Examples: tap "New contact" then type into fields; type a message then tap Send; dismiss two dialogs; tap a search field and type the query with submit=true; launch an app then tap something you know will be there. Stop before a step that depends on a new screen or needs a wait. Aim for 2-6 actions per turn.
             - Use fill_form to fill several fields of a form in one call, and scroll_to to jump straight to a known item instead of scrolling page by page. Use scroll with pages > 1 to move far.
-            - Use wait_for inside a batch when the next action depends on text appearing or disappearing, a foreground package, a stable UI, or a region changing from the screenshot you saw. Example: tap Export, wait_for text "Export complete" with seconds=30, press_key back. Use wait_file when available for file existence or literal content. Use wait only for a full fixed delay. Avoid repeated model turns to poll. A timeout ends the sequence.
+            ${if (shellEnabled) SCRIPT_GUIDE else "- Use wait_for inside a batch for text, disappearance, package, stable layout or region changes. Use wait for fixed delays."}
             - Prefer the fastest route: open_uri for known web pages or deep links, a search box over scrolling through long lists.
             - Prefer acting on elements by [id]. Use raw x,y coordinates only for things missing from the list (e.g. canvas, web content, games).
             - Use launch_app to open apps rather than hunting on the home screen; use list_apps if unsure of an app's name.
@@ -516,6 +491,12 @@ class Agent(
     }
 
     private companion object {
+        const val SCRIPT_GUIDE = "- For loops, branching, file checks, waits and actions that depend on each other, prefer one shell script. " +
+            "It runs Android sh with Toybox. Use sleep 5 for fixed waits. Example: au tap-text Export && au wait text 'Export complete' 20 && au key back. " +
+            "For files: until grep -Fq -e ready /sdcard/Download/status.txt 2>/dev/null; do sleep 0.5; done. " +
+            "Use && or explicit exit on failure. Set timeout_seconds longer than the expected waits. No background jobs or concurrent au calls. " +
+            "Use au ui for current labels and coordinates, au tap-text for an exact unique label. Use au wait region_changed X,Y,W,H SEC against the last model screenshot. " +
+            "Never evaluate UI or file contents as commands. A new screenshot follows the script."
         val SLOW_ACTIONS = setOf("launch_app", "open_uri", "open_settings", "compose_sms", "compose_email")
         val PASSIVE_ACTIONS = setOf("shell_read", "save_note", "list_apps", "remember", "forget", "ask_user") + Tools.WAITS
     }

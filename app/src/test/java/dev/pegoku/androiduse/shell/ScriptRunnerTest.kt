@@ -1,5 +1,6 @@
 package dev.pegoku.androiduse.shell
 
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -28,6 +29,30 @@ class ScriptRunnerTest {
     @Test fun failureStopsDependentActions() {
         assertEquals("1\nNo match\n", run("au fail && echo continued"))
         assertTrue(run("au type 'two\nlines'").startsWith("2\n"))
+    }
+
+    @Test fun filePollingAndUiChecksShareOneScript() {
+        val file = File.createTempFile("status ", ".txt")
+        try {
+            val path = file.absolutePath.replace("'", "'\\''")
+            val script = $$"""
+                set -eu
+                file='$$path'
+                until grep -Fq -e 'Ready[1]' "$file"; do
+                    sleep 0.01
+                    echo 'Ready[1]' > "$file"
+                done
+                au ui | grep -F Ready && au key back
+            """.trimIndent()
+            assertEquals("0\nReady\nkey|back\n", run(script))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun cancellationDuringPolling() {
+        var checks = 0
+        assertTrue(run("while :; do sleep 0.05; done", active = { ++checks < 2 }).startsWith("130\n"))
     }
 
     @Test fun boundedExecution() {
