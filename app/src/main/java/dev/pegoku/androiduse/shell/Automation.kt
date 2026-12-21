@@ -54,7 +54,7 @@ internal class Automation {
      */
     private fun windows(displayId: Int): List<AccessibilityWindowInfo> {
         if (displayId == 0) return runCatching { automation.windows }.getOrDefault(emptyList())
-        check(Build.VERSION.SDK_INT >= 34)
+        if (Build.VERSION.SDK_INT < 34) error("Independent focus requires Android 14")
         return automation.windowsOnAllDisplays[displayId].orEmpty()
     }
 

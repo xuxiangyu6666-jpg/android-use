@@ -43,11 +43,13 @@ class ShellService @JvmOverloads constructor(private val context: Context? = nul
                 (1 shl 6) or (1 shl 8) or (1 shl 10) or (1 shl 14) or (1 shl 16)
             // Hidden DisplayManager flags: touch, destroy content on removal, trusted,
             // independent focus, and (where supported) do not steal top focus.
+            @android.annotation.SuppressLint("WrongConstant") // Shell-only flags are absent from the public SDK.
             val created = checkNotNull(manager.createVirtualDisplay("Android Use", width, height, density, surface, flags)) {
                 "Android refused the virtual display"
             }
             val display = created.display
-            val required = (1 shl 7) or (1 shl 11) // Display.FLAG_TRUSTED | FLAG_OWN_FOCUS
+            // Display.FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED
+            val required = (1 shl 7) or (1 shl 11) or (1 shl 12)
             if (display.displayId <= 0 || display.flags and required != required) {
                 created.release()
                 error("This device did not grant independent display focus")
