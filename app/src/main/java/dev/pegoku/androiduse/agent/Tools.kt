@@ -97,9 +97,14 @@ object Tools {
         put("description", description)
     }
 
-    val BATCH_ACTIONS = listOf("tap", "long_press", "type_text", "press_key", "scroll", "scroll_to", "launch_app")
+    val WAITS = setOf("wait", "wait_for", "wait_file")
+    private val conditions = listOf("text", "gone", "package", "stable", "region_changed")
+    private const val TARGET = "Text or description substring (case-insensitive), exact package, or x,y,width,height in screenshot pixels for region_changed. Null for stable."
+    private const val SECONDS = "Duration for wait, timeout for conditions. Positive, up to 120 seconds."
 
-    private val batch = buildJsonObject {
+    val BATCH_ACTIONS = listOf("tap", "long_press", "type_text", "press_key", "scroll", "scroll_to", "launch_app") + WAITS
+
+    private fun batch(shellEnabled: Boolean) = buildJsonObject {
         put("type", "function")
         put("name", "batch")
         put(
@@ -124,12 +129,15 @@ object Tools {
                             "clear_first" to nullable("boolean", "type_text: replace the field's content."),
                             "submit" to nullable("boolean", "type_text: press Enter afterwards."),
                             "key" to nullable("string", "press_key: key name."),
+                            "seconds" to nullable("number", SECONDS),
+                            "condition" to nullable("string", "wait_for: ${conditions.joinToString()}. Use text for the target. $TARGET"),
                             "direction" to nullable("string", "scroll / scroll_to: up, down, left or right."),
                         )
+                        if (shellEnabled) fields["path"] = nullable("string", "wait_file: absolute file path. Set text to a literal substring or null for existence.")
                         putJsonObject("properties") {
                             putJsonObject("action") {
                                 put("type", "string")
-                                putJsonArray("enum") { BATCH_ACTIONS.forEach { add(JsonPrimitive(it)) } }
+                                putJsonArray("enum") { BATCH_ACTIONS.filter { shellEnabled || it != "wait_file" }.forEach { add(JsonPrimitive(it)) } }
                             }
                             fields.forEach { (name, schema) -> put(name, schema) }
                         }
@@ -162,13 +170,19 @@ object Tools {
 
     /** All tools; the free-form shell tool is only offered when the owner enabled it. */
     fun definitions(shellEnabled: Boolean): JsonArray = buildJsonArray {
+        add(batch(shellEnabled))
+        if (shellEnabled) add(tool(
+            "wait_file", "Wait for a regular file to appear or contain literal text. Requires shell review. Returns match status only.",
+            Param("path", "string", "Absolute device file path."),
+            Param("text", optString, "Case-sensitive single-line substring or null for existence."),
+            Param("seconds", "number", SECONDS),
+        ))
         base.forEach { add(it) }
         add(shellRead)
         if (shellEnabled) add(shell)
     }
 
     private val base: JsonArray = buildJsonArray {
-        add(batch)
         add(tool(
             "tap",
             "Tap an element by its [id] from the UI element list (preferred), or tap screenshot coordinates x,y when the target is not listed.",
@@ -252,9 +266,14 @@ object Tools {
             Param("package", optString, "Email app package (e.g. com.google.android.gm), or null for the default."),
         ))
         add(tool(
-            "wait",
-            "Wait until the screen stops changing (e.g. a page still loading), up to the given number of seconds, then observe again.",
-            Param("seconds", "number", "Maximum seconds to wait (max 30)."),
+            "wait", "Sleep for the full duration, e.g. 5 seconds. Prefer wait_for when the condition is known.",
+            Param("seconds", "number", SECONDS),
+        ))
+        add(tool(
+            "wait_for", "Poll locally until UI text appears, disappears (gone), a package is foreground, the UI stabilizes, or a region changes from the last observed screenshot. Timeout stops the batch.",
+            Param("condition", "string", "What to wait for.", conditions),
+            Param("text", optString, TARGET),
+            Param("seconds", "number", SECONDS),
         ))
         add(tool(
             "remember",

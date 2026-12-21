@@ -41,6 +41,25 @@ class ToolsTest {
     }
 
     @Test
+    fun waitsAreBatchableAndFileChecksRequireShell() {
+        for (enabled in listOf(false, true)) {
+            val definitions = Tools.definitions(enabled).associate {
+                it.jsonObject["name"]!!.jsonPrimitive.content to it.jsonObject
+            }
+            val batch = definitions.getValue("batch").getValue("parameters").jsonObject
+            assertStrictObject("batch", batch)
+            val fields = batch.getValue("properties").jsonObject.getValue("actions").jsonObject
+                .getValue("items").jsonObject.getValue("properties").jsonObject
+            val actions = fields.getValue("action").jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }
+            for (name in listOf("wait", "wait_for", "wait_file")) {
+                assertEquals(enabled || name != "wait_file", name in definitions)
+                assertEquals(name in definitions, name in actions)
+            }
+            assertEquals(enabled, "path" in fields)
+        }
+    }
+
+    @Test
     fun batchActionsAreAllExecutableTools() {
         val names = tools.map { it["name"]!!.jsonPrimitive.content }.toSet() + "long_press"
         assertTrue(Tools.BATCH_ACTIONS.all { it in names })

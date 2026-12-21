@@ -118,8 +118,6 @@ class Device(private val context: Context) {
         Observation(shot, jpeg, scale, tree, treeResult.exceptionOrNull()?.message).also { lastObservation = it }
     }
 
-    val foregroundPackage: String? get() = currentTree?.packageName
-
     /** Deep links and Settings pages can navigate within the same package. */
     suspend fun awaitNavigation() {
         val before = currentTree?.signature()
@@ -132,23 +130,58 @@ class Device(private val context: Context) {
         settle(200, 1_200)
     }
 
-    /** Polls the UI tree until it stops changing (at least ~1s), up to [maxMs]. */
-    suspend fun waitForStable(maxMs: Long): Long {
-        val start = System.currentTimeMillis()
-        var last = currentTree?.signature()
-        var stablePolls = 0
-        while (System.currentTimeMillis() - start < maxMs) {
-            delay(400)
-            refreshTree()
-            val signature = currentTree?.signature()
-            if (signature == last) {
-                if (++stablePolls >= 2 && System.currentTimeMillis() - start >= 1_000) break
-            } else {
-                stablePolls = 0
-                last = signature
+    suspend fun waitFor(condition: String, target: String?, timeoutMs: Long): Boolean {
+        if (condition == "region_changed") return waitForRegion(requireNotNull(target), timeoutMs)
+        require(condition in listOf("text", "gone", "package", "stable")) { "Unknown condition" }
+        require(condition == "stable" || !target.isNullOrBlank()) { "Missing wait target" }
+        var previous: Int? = null
+        var since = 0L
+        return Waits.until(timeoutMs) {
+            // Windows can briefly have no accessibility root during navigation.
+            // Never count a missing sample as disappearance or stable time.
+            val tree = try {
+                dumpUi(fastOnly = true)
+            } catch (_: IllegalStateException) {
+                previous = null
+                return@until false
+            }
+            currentTree = tree
+            when (condition) {
+                "package" -> tree.packageName == target
+                "stable" -> {
+                    val signature = tree.signature()
+                    if (signature != previous) since = System.nanoTime()
+                    previous = signature
+                    tree.elements.isNotEmpty() && System.nanoTime() - since >= 1_000_000_000L
+                }
+                else -> {
+                    val found = tree.elements.any { e ->
+                        listOf(e.text, e.description, e.label).any { it.contains(target!!, ignoreCase = true) }
+                    }
+                    tree.elements.isNotEmpty() && found == (condition == "text")
+                }
             }
         }
-        return System.currentTimeMillis() - start
+    }
+
+    private suspend fun waitForRegion(target: String, timeoutMs: Long): Boolean {
+        val reference = checkNotNull(lastObservation).bitmap
+        val region = Region.parse(target, reference.width, reference.height)
+        val before = region.pixels(reference)
+        return Waits.until(timeoutMs, intervalMs = 350) {
+            val full = screenshot()
+            try {
+                check(full.width == screenWidth && full.height == screenHeight) { "Screen dimensions changed" }
+                val scaled = Bitmap.createScaledBitmap(full, reference.width, reference.height, true)
+                try {
+                    Waits.changed(before, region.pixels(scaled))
+                } finally {
+                    if (scaled !== full) scaled.recycle()
+                }
+            } finally {
+                full.recycle()
+            }
+        }
     }
 
     /** Just a downscaled screenshot (no UI tree, so no UiAutomation connection), for the assistant's screen sharing. */

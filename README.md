@@ -170,7 +170,7 @@ On each turn, the model gets a downscaled screenshot plus a numbered list of on-
 
 `batch`, `tap`, `type_text`, `fill_form`, `scroll`, `scroll_to`, `swipe`, `press_key`, `launch_app`,
 `list_apps`, `open_uri`, `open_settings`, `compose_sms`, `compose_email`, `shell_read`, `shell`,
-`wait`, `save_note`, `finish`
+`wait`, `wait_for`, `wait_file`, `save_note`, `finish`
 
 The tools are designed to save model round trips:
 
@@ -179,7 +179,30 @@ The tools are designed to save model round trips:
 - `fill_form` fills several fields in one call.
 - `scroll_to` keeps swiping until the target text is on screen.
 
-After each turn, the agent waits for the UI to settle rather than sleeping for a fixed time.
+The agent checks for a stable layout after UI actions. Read-only calls skip this step.
+Traces record `settleMs` separately from observation and model timings.
+
+### Waiting inside a batch
+
+For example, the agent can tap Export, wait up to 30 seconds for "Export complete",
+then press Back in a single turn. A timeout stops the sequence before Back. All waits
+run locally and accept positive durations up to 120 seconds per action.
+
+- `wait(seconds=5)` sleeps for the full five seconds.
+- `wait_for(condition="text", text="Export complete", seconds=30)` checks visible
+  accessibility text and labels. Use `gone` for disappearance, `package` for an exact
+  foreground package name, or `stable` with null text for one second of unchanged layout.
+- `wait_for(condition="region_changed", text="20,100,300,80", seconds=10)` compares
+  a rectangle (x, y, width, height in screenshot pixels) with the last screenshot
+  the agent saw. It triggers when at least 1% of pixels differ by 24 or more in any
+  RGB channel. Animations can trigger it too.
+- `wait_file(path="/sdcard/Download/status.txt", text="ready", seconds=30)`
+  checks for a literal, case-sensitive substring. Null text checks for a regular file.
+  This requires shell access and passes through the sensitive action review once.
+  Only the match status is returned.
+
+UI actions, screenshots and accessibility reads use the foreground display. A task
+can keep running in a service, but the owner and the agent share that display.
 
 Only the latest screenshot is sent in full, which keeps long tasks cheap. Text is set directly on
 the focused field through accessibility. If that fails, the agent falls back to `input text` or a
