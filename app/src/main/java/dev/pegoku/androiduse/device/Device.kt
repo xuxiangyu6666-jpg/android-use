@@ -64,27 +64,26 @@ class Device(private val context: Context) {
     }
 
     /** Waits for the UI to stop changing after an action, instead of sleeping a fixed time. */
-    suspend fun settle(idleMs: Long = 300, timeoutMs: Long = 2_500) {
+    suspend fun settle(idleMs: Long = 120, timeoutMs: Long = 800) {
+        val start = System.nanoTime()
         val idle = runCatching { ShizukuShell.call { waitForIdle(idleMs, timeoutMs) } }.getOrDefault(false)
-        if (!idle) delay(idleMs)
-        awaitStableLayout()
-    }
-
-    /**
-     * Accessibility goes idle before animations finish, so also wait until two consecutive dumps
-     * have the same layout. Otherwise the model sees a half-transitioned screen and repeats taps.
-     */
-    private suspend fun awaitStableLayout(maxMs: Long = 1_500) {
-        val start = System.currentTimeMillis()
-        refreshTree()
-        var previous = currentTree?.signature()
-        while (System.currentTimeMillis() - start < maxMs) {
-            delay(150)
-            refreshTree()
-            val signature = currentTree?.signature()
+        if (!idle) delay((idleMs - (System.nanoTime() - start) / 1_000_000).coerceAtLeast(0))
+        // Check animation progress with the persistent connection only. A fallback
+        // uiautomator process can take seconds per sample, so use it just once.
+        val deadline = System.nanoTime() + 900_000_000L
+        var previous: Int? = null
+        do {
+            val tree = runCatching { dumpUi(fastOnly = true) }.getOrNull()
+            if (tree == null) {
+                refreshTree()
+                return
+            }
+            currentTree = tree
+            val signature = tree.signature()
             if (signature == previous) return
             previous = signature
-        }
+            delay(100)
+        } while (System.nanoTime() < deadline)
     }
 
     suspend fun observe(): Observation = coroutineScope {
@@ -121,15 +120,16 @@ class Device(private val context: Context) {
 
     val foregroundPackage: String? get() = currentTree?.packageName
 
-    /** After launching something, waits (up to [maxMs]) for another app to come to the front, then for it to settle. */
-    suspend fun awaitForegroundChange(previous: String?, maxMs: Long = 5_000) {
-        val start = System.currentTimeMillis()
-        while (System.currentTimeMillis() - start < maxMs) {
-            refreshTree()
-            if (foregroundPackage != null && foregroundPackage != previous) break
-            delay(250)
+    /** Deep links and Settings pages can navigate within the same package. */
+    suspend fun awaitNavigation() {
+        val before = currentTree?.signature()
+        val deadline = System.nanoTime() + 1_200_000_000L
+        while (before != null && System.nanoTime() < deadline) {
+            val tree = runCatching { dumpUi(fastOnly = true) }.getOrNull() ?: break
+            if (tree.signature() != before) break
+            delay(100)
         }
-        settle(400, 3_000)
+        settle(200, 1_200)
     }
 
     /** Polls the UI tree until it stops changing (at least ~1s), up to [maxMs]. */
@@ -195,7 +195,7 @@ class Device(private val context: Context) {
         }
     }
 
-    private suspend fun dumpUi(): UiTree {
+    private suspend fun dumpUi(fastOnly: Boolean = false): UiTree {
         if (screenWidth == 0) {
             shell("wm size").output.let { Regex("""(\d+)x(\d+)""").findAll(it).lastOrNull() }?.destructured?.let { (w, h) ->
                 screenWidth = w.toInt()
@@ -203,6 +203,7 @@ class Device(private val context: Context) {
             }
         }
         val xml = runCatching { ShizukuShell.dumpUi() }.getOrNull() ?: run {
+            check(!fastOnly) { "Fast UI dump unavailable" }
             val path = "/data/local/tmp/android-use-ui.xml"
             val result = shell("rm -f $path; timeout 15 uiautomator dump $path >/dev/null 2>&1; cat $path", 20_000)
             result.output.substringAfter("<?xml", "").takeIf { it.isNotEmpty() }?.let { "<?xml$it" }
@@ -315,7 +316,6 @@ class Device(private val context: Context) {
         for (swipes in 1..maxSwipes) {
             if (!swipeArea(area, direction, 0.6f, 250)) return "Scroll failed"
             settle(200, 1_500)
-            refreshTree()
             if (visibleMatch(currentTree) != null) return "Scrolled $direction $swipes time(s); \"$query\" is now visible"
             val signature = currentTree?.signature()
             if (signature == previous) return "Reached the end after $swipes swipe(s) without finding \"$query\""

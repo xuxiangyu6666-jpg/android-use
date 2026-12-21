@@ -129,7 +129,6 @@ class Agent(
             }
             nudges = 0
             val t2 = System.currentTimeMillis()
-            val packageBefore = device.foregroundPackage
             var abortReason: String? = null
             for ((index, call) in calls.withIndex()) {
                 val name = call["name"]!!.jsonPrimitive.content
@@ -157,19 +156,13 @@ class Agent(
                                 return AgentResult(success, summary)
                             }
                         } else {
-                            if (index > 0) {
-                                // Later actions in a batch were planned against the earlier screen; let it settle and re-map ids.
-                                device.settle(200, 1_500)
-                                device.refreshTree()
-                            }
-                            val output = runCatching { execute(name, args) }.getOrElse { "Error: ${it.message}" }
+                            val output = runAction(name, args)
                             if (output.startsWith("Error") || output.contains("failed", ignoreCase = true) || output.contains("Stopped;")) {
                                 abortReason = "an earlier action in this batch did not succeed"
                                 escalate("an action failed")
                             }
                             val warning = repetitionWarning(name, args)
                             if (warning.isNotEmpty()) escalate("the agent is repeating itself")
-                            if (name !in PASSIVE_ACTIONS) actedSinceObservation = true
                             stepLog += "$name ${describeArgs(args).take(200)} -> ${output.lineSequence().first().take(120)}"
                             output + warning
                         }
@@ -183,15 +176,34 @@ class Agent(
                     put("output", result)
                 })
             }
-            // Launching apps or URLs takes a while to render; wait for it instead of spending a turn on `wait`.
-            val navigated = calls.any { call ->
-                val name = call["name"]?.jsonPrimitive?.content
-                name in SLOW_ACTIONS || (name == "batch" && "launch_app" in call["arguments"]?.jsonPrimitive?.content.orEmpty())
-            }
-            if (navigated) device.awaitForegroundChange(packageBefore) else device.settle()
+            settlePending()
             if (BuildConfig.DEBUG) android.util.Log.d("AndroidUseTiming", "step $step actions(${calls.size}) ${System.currentTimeMillis() - t2}ms")
         }
         return AgentResult(false, "Gave up after $maxSteps steps without finishing.")
+    }
+
+    // A batch and a series of function calls share the same settling boundary.
+    private var pendingAction: String? = null
+
+    private suspend fun settlePending() {
+        val action = pendingAction ?: return
+        pendingAction = null
+        val start = System.nanoTime()
+        if (action in SLOW_ACTIONS) device.awaitNavigation() else device.settle()
+        trace?.event("settle", "tool" to action, "settleMs" to ((System.nanoTime() - start) / 1_000_000).toString())
+    }
+
+    private suspend fun runAction(name: String, args: JsonObject): String = try {
+        if (name != "batch" && name !in PASSIVE_ACTIONS) {
+            settlePending()
+            pendingAction = name
+            actedSinceObservation = true
+        }
+        execute(name, args)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        "Error: ${e.message}"
     }
 
     private suspend fun execute(name: String, a: JsonObject): String = when (name) {
@@ -292,13 +304,8 @@ class Agent(
                 "scroll" -> "scroll" to JsonObject(action + ("pages" to JsonPrimitive(1)))
                 else -> kind to action
             }
-            if (index > 0) {
-                val previous = actions[index - 1].str("action")
-                if (previous == "launch_app") device.settle(600, 6_000) else device.settle(200, 1_500)
-                device.refreshTree()
-            }
             trace?.event("batch_action_start", "index" to index.toString(), "tool" to tool, "arguments" to args.toString())
-            val output = if (kind in Tools.BATCH_ACTIONS) runCatching { execute(tool, args) }.getOrElse { "Error: ${it.message}" }
+            val output = if (kind in Tools.BATCH_ACTIONS) runAction(tool, args)
             else "Error: unknown action $kind"
             trace?.event("batch_action_end", "index" to index.toString(), "result" to output)
             results += "${index + 1}. $kind: $output"
@@ -467,7 +474,7 @@ class Agent(
 
     private companion object {
         val SLOW_ACTIONS = setOf("launch_app", "open_uri", "open_settings", "compose_sms", "compose_email")
-        val PASSIVE_ACTIONS = setOf("save_note", "list_apps", "wait", "remember", "forget", "ask_user")
+        val PASSIVE_ACTIONS = setOf("shell_read", "save_note", "list_apps", "wait", "remember", "forget", "ask_user")
     }
 
     private fun userMessage(text: String) = buildJsonObject {
