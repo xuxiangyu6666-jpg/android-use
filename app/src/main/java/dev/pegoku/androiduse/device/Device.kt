@@ -36,7 +36,16 @@ class Observation(
 
 data class AppInfo(val label: String, val packageName: String, val activity: String)
 
-class Device(private val context: Context, val offscreen: Boolean = false) {
+class Device(
+    private val context: Context,
+    val offscreen: Boolean = false,
+    allowLocked: () -> Boolean = { false },
+) {
+    internal val access = if (offscreen) {
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        DesktopAccess({ keyguard.isDeviceLocked || keyguard.isKeyguardLocked }, allowLocked)
+    } else null
+
     private var desktop: Desktop? = null
     private var displayId = if (offscreen) -1 else 0
     private val startActivity: String get() = if (offscreen) {
@@ -62,16 +71,20 @@ class Device(private val context: Context, val offscreen: Boolean = false) {
      */
     private var currentTree: UiTree? = null
 
-    suspend fun shell(command: String, timeoutMs: Long = 30_000): ShellResult = ShizukuShell.run(command, timeoutMs)
+    suspend fun shell(command: String, timeoutMs: Long = 30_000): ShellResult {
+        access?.checkAccess()
+        return ShizukuShell.run(command, timeoutMs)
+    }
 
     /** Wakes the screen and dismisses an insecure keyguard. Returns an error if the device is locked. */
     suspend fun prepare(): String? {
         if (offscreen) {
             check(android.os.Build.VERSION.SDK_INT >= 34) { "Desktop mode requires Android 14 or newer" }
-            check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock the phone before starting a desktop task" }
+            val policy = checkNotNull(access)
+            policy.checkAccess()
             val session = Desktop()
             desktop = session
-            displayId = session.open()
+            displayId = session.open(policy.allowLocked)
             screenWidth = Desktop.WIDTH
             screenHeight = Desktop.HEIGHT
             return null
@@ -228,6 +241,7 @@ class Device(private val context: Context, val offscreen: Boolean = false) {
     }
 
     private suspend fun screenshot(): Bitmap = withContext(Dispatchers.Default) {
+        access?.checkAccess()
         if (offscreen) return@withContext checkNotNull(desktop).screenshot()
         val raw = ShizukuShell.bytes("screencap")
         decodeRaw(raw) ?: run {
@@ -253,6 +267,7 @@ class Device(private val context: Context, val offscreen: Boolean = false) {
     }
 
     private suspend fun dumpUi(fastOnly: Boolean = false): UiTree {
+        access?.checkAccess()
         if (screenWidth == 0) {
             shell("wm size").output.let { Regex("""(\d+)x(\d+)""").findAll(it).lastOrNull() }?.destructured?.let { (w, h) ->
                 screenWidth = w.toInt()
@@ -322,6 +337,7 @@ class Device(private val context: Context, val offscreen: Boolean = false) {
     }
 
     private suspend fun tapDevice(x: Int, y: Int, long: Boolean): String {
+        access?.checkAccess()
         val verb = if (long) "Long-pressed" else "Tapped"
         if (ShizukuShell.call { tap(displayId, x, y, if (long) 700L else 0L) }) return verb
         if (offscreen) return "$verb failed on virtual display"
@@ -330,6 +346,7 @@ class Device(private val context: Context, val offscreen: Boolean = false) {
     }
 
     private suspend fun swipeDevice(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): Boolean {
+        access?.checkAccess()
         val duration = durationMs.coerceIn(50, 5000)
         if (ShizukuShell.call { swipe(displayId, x1, y1, x2, y2, duration.toLong()) }) return true
         if (offscreen) return false
@@ -403,6 +420,7 @@ class Device(private val context: Context, val offscreen: Boolean = false) {
             tapElement(elementId)
             settle(150, 1_200)
         }
+        access?.checkAccess()
         val direct = runCatching { ShizukuShell.call { setText(displayId, text, !clearFirst) } }.getOrDefault(false)
         if (!direct) {
             if (offscreen) return "Typing failed: focus an editable field on the virtual display"
@@ -447,8 +465,10 @@ class Device(private val context: Context, val offscreen: Boolean = false) {
         return results.joinToString("\n")
     }
 
-    private suspend fun pressKeyCode(code: Int): Boolean =
-        ShizukuShell.call { key(displayId, code) } || (!offscreen && shell("input keyevent $code").ok)
+    private suspend fun pressKeyCode(code: Int): Boolean {
+        access?.checkAccess()
+        return ShizukuShell.call { key(displayId, code) } || (!offscreen && shell("input keyevent $code").ok)
+    }
 
     suspend fun pressKey(key: String): String {
         val normalized = key.trim().lowercase()

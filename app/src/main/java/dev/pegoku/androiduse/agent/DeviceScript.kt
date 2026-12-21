@@ -16,7 +16,8 @@ internal class DeviceScript(private val device: Device) {
         val session = Job(currentCoroutineContext()[Job])
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
         val host = object : IScriptHost.Stub() {
-            override fun active() = session.isActive && !TaskRunner.paused.value && System.nanoTime() < deadline
+            override fun active() = session.isActive && !TaskRunner.paused.value && System.nanoTime() < deadline &&
+                runCatching { device.access?.checkAccess() }.isSuccess
 
             override fun invoke(argv: Array<String>): String {
                 if (!active()) return "130\nScript interrupted"

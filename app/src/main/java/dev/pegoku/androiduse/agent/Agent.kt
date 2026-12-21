@@ -205,6 +205,7 @@ class Agent(
             pendingAction = name
             actedSinceObservation = true
         }
+        device.access?.checkAccess()
         execute(name, args)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e

@@ -17,7 +17,7 @@ internal class Desktop {
     private var frame: Image? = null
     private var closed = false
 
-    suspend fun open(): Int {
+    suspend fun open(allowLocked: Boolean): Int {
         reader.setOnImageAvailableListener({ source ->
             synchronized(this) {
                 if (!closed) source.acquireLatestImage()?.let {
@@ -26,7 +26,7 @@ internal class Desktop {
                 }
             }
         }, Handler(thread.looper))
-        return ShizukuShell.call { createDesktop(reader.surface, WIDTH, HEIGHT, 320) }
+        return ShizukuShell.call { createDesktop(reader.surface, WIDTH, HEIGHT, 320, allowLocked) }
             .also { check(it > 0) { "Invalid virtual display ID" } }
     }
 

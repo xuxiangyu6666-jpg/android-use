@@ -28,7 +28,7 @@ class ShellService @JvmOverloads constructor(private val context: Context? = nul
     @Volatile private var desktop: VirtualDisplay? = null
 
     @Synchronized
-    override fun createDesktop(surface: Surface, width: Int, height: Int, density: Int): Int {
+    override fun createDesktop(surface: Surface, width: Int, height: Int, density: Int, allowLocked: Boolean): Int {
         val token = Binder.clearCallingIdentity()
         try {
             check(Build.VERSION.SDK_INT >= 34) { "Independent display focus requires Android 14 or newer" }
@@ -38,7 +38,10 @@ class ShellService @JvmOverloads constructor(private val context: Context? = nul
             val shell = checkNotNull(context) { "Update Shizuku to use virtual displays" }
                 .createPackageContext("com.android.shell", 0)
             val manager = shell.getSystemService(DisplayManager::class.java)
-            val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+            // ALWAYS_UNLOCKED is valid only in a separate display group. This never dismisses
+            // the phone's keyguard. Request neither flag without explicit opt-in.
+            val lockFlags = if (allowLocked) (1 shl 11) or (1 shl 12) else 0
+            val flags = lockFlags or DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
                 (1 shl 6) or (1 shl 8) or (1 shl 10) or (1 shl 14) or (1 shl 16)
             // Hidden DisplayManager flags: touch, destroy content on removal, trusted,
@@ -50,6 +53,11 @@ class ShellService @JvmOverloads constructor(private val context: Context? = nul
             val display = created.display
             // Display.FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED
             val required = (1 shl 7) or (1 shl 11) or (1 shl 12)
+            val alwaysUnlocked = display.flags and (1 shl 9) != 0
+            if (alwaysUnlocked != allowLocked) {
+                created.release()
+                error("Android did not grant the requested desktop lock mode")
+            }
             if (display.displayId <= 0 || display.flags and required != required) {
                 created.release()
                 error("This device did not grant independent display focus")

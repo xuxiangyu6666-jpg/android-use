@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import dev.pegoku.androiduse.Settings
 import dev.pegoku.androiduse.device.Device
+import dev.pegoku.androiduse.device.DesktopStopped
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -116,9 +117,17 @@ object TaskRunner {
 
     /** Runs the task and the optional WhatsApp report. Called from the service's coroutine. */
     suspend fun execute(context: Context, task: String, fromHome: Boolean, offscreen: Boolean): AgentResult {
-        val device = Device(context, offscreen)
+        val settings = Settings(context)
+        val device = Device(context, offscreen) { settings.allowDesktopWhileLocked }
         return try {
-            runOnDevice(context, task, fromHome, device)
+            val policy = device.access
+            if (policy == null) runOnDevice(context, task, fromHome, device)
+            else policy.monitor { runOnDevice(context, task, fromHome, device) }
+        } catch (e: DesktopStopped) {
+            val result = AgentResult(false, checkNotNull(e.message))
+            log(LogKind.Error, result.summary)
+            _state.update { it.copy(running = false, phase = "Stopped", result = result, screen = null) }
+            result
         } finally {
             runCatching { device.close() }.onFailure { Log.w("AndroidUse", "Display cleanup failed", it) }
         }
@@ -166,6 +175,7 @@ object TaskRunner {
             log(LogKind.Info, "Task: $task")
             agent(settings.maxSteps, task).run(task)
         } catch (e: CancellationException) {
+            if (e is DesktopStopped) throw e
             log(LogKind.Error, "Stopped by user.")
             _state.update { it.copy(running = false, phase = "Stopped", result = AgentResult(false, "Stopped by user")) }
             throw e

@@ -32,6 +32,6 @@ interface IShellService {
     // Runs a program directly (no shell parsing). Same "<exitCode>\n<output>" format as run().
     String exec(in String[] argv, long timeoutMs) = 9;
     String script(String command, long timeoutMs, IScriptHost host) = 10;
-    int createDesktop(in Surface surface, int width, int height, int density) = 11;
+    int createDesktop(in Surface surface, int width, int height, int density, boolean allowLocked) = 11;
     void releaseDesktop() = 12;
 }

@@ -37,6 +37,10 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("shell_enabled", false)
         set(value) = prefs.edit().putBoolean("shell_enabled", value).apply()
 
+    var allowDesktopWhileLocked: Boolean
+        get() = prefs.getBoolean("allow_desktop_while_locked", false)
+        set(value) = prefs.edit().putBoolean("allow_desktop_while_locked", value).apply()
+
     var reportEnabled: Boolean
         get() = prefs.getBoolean("report_enabled", true)
         set(value) = prefs.edit().putBoolean("report_enabled", value).apply()
