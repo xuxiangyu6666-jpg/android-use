@@ -38,7 +38,7 @@ object ShizukuShell {
             .daemon(false)
             .processNameSuffix("shell")
             .debuggable(BuildConfig.DEBUG)
-            .version(BuildConfig.VERSION_CODE)
+            .version(BuildConfig.VERSION_CODE * 31 + 1) // Include the service protocol revision.
     }
 
     private val connection = object : ServiceConnection {
@@ -119,8 +119,8 @@ object ShizukuShell {
     /** Calls the shell service directly (UiAutomation-backed methods). */
     suspend fun <T> call(block: IShellService.() -> T): T = withContext(Dispatchers.IO) { connect().block() }
 
-    suspend fun dumpUi(): String? = call {
-        dumpUi()?.let { pfd -> ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString() } }
+    suspend fun dumpUi(displayId: Int): String? = call {
+        dumpUi(displayId)?.let { pfd -> ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString() } }
     }
 
     /** Runs a program without a shell, so metacharacters in arguments are inert. */

@@ -1,6 +1,12 @@
 package dev.pegoku.androiduse.shell
 
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.os.Binder
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.view.Surface
 import android.util.Log
 import java.io.File
 import dev.pegoku.androiduse.IShellService
@@ -13,19 +19,70 @@ import kotlin.system.exitProcess
  * Runs inside a process spawned by Shizuku with the shell (adb) uid, so it can
  * use `screencap`, `am`, UiAutomation, etc. without root.
  */
-class ShellService : IShellService.Stub() {
+class ShellService @JvmOverloads constructor(private val context: Context? = null) : IShellService.Stub() {
 
     private val automation: Automation? by lazy {
         runCatching { Automation() }.onFailure { Log.w(TAG, "UiAutomation unavailable, falling back to shell tools", it) }.getOrNull()
     }
 
+    @Volatile private var desktop: VirtualDisplay? = null
+
+    @Synchronized
+    override fun createDesktop(surface: Surface, width: Int, height: Int, density: Int): Int {
+        val token = Binder.clearCallingIdentity()
+        try {
+            check(Build.VERSION.SDK_INT >= 34) { "Independent display focus requires Android 14 or newer" }
+            checkNotNull(automation) { "UiAutomation is unavailable" }
+            check(desktop == null) { "A virtual display is already active" }
+            // DisplayManager verifies that the package belongs to the calling shell UID.
+            val shell = checkNotNull(context) { "Update Shizuku to use virtual displays" }
+                .createPackageContext("com.android.shell", 0)
+            val manager = shell.getSystemService(DisplayManager::class.java)
+            val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                (1 shl 6) or (1 shl 8) or (1 shl 10) or (1 shl 14) or (1 shl 16)
+            // Hidden DisplayManager flags: touch, destroy content on removal, trusted,
+            // independent focus, and (where supported) do not steal top focus.
+            val created = checkNotNull(manager.createVirtualDisplay("Android Use", width, height, density, surface, flags)) {
+                "Android refused the virtual display"
+            }
+            val display = created.display
+            val required = (1 shl 7) or (1 shl 11) // Display.FLAG_TRUSTED | FLAG_OWN_FOCUS
+            if (display.displayId <= 0 || display.flags and required != required) {
+                created.release()
+                error("This device did not grant independent display focus")
+            }
+            desktop = created
+            return display.displayId
+        } finally {
+            surface.release()
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
+    @Synchronized
+    override fun releaseDesktop() {
+        val token = Binder.clearCallingIdentity()
+        try {
+            desktop?.release()
+        } finally {
+            desktop = null
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
+    private fun valid(id: Int) = if (id == 0) desktop == null
+        else desktop?.display?.let { it.displayId == id && it.isValid } == true
+
     override fun destroy() {
+        releaseDesktop()
         automation?.disconnect()
         exitProcess(0)
     }
 
-    override fun dumpUi(): ParcelFileDescriptor? {
-        val xml = runCatching { automation?.dump() }.onFailure { Log.w(TAG, "dump failed", it) }.getOrNull() ?: return null
+    override fun dumpUi(displayId: Int): ParcelFileDescriptor? {
+        check(valid(displayId))
+        val xml = runCatching { automation?.dump(displayId) }.onFailure { Log.w(TAG, "dump failed", it) }.getOrNull() ?: return null
         val (readEnd, writeEnd) = ParcelFileDescriptor.createPipe()
         thread(name = "ui-dump") {
             runCatching { ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { it.write(xml.toByteArray()) } }
@@ -35,13 +92,13 @@ class ShellService : IShellService.Stub() {
 
     override fun waitForIdle(idleMs: Long, timeoutMs: Long): Boolean = automation?.waitForIdle(idleMs, timeoutMs) ?: false
 
-    override fun tap(x: Int, y: Int, durationMs: Long): Boolean = guarded { tap(x, y, durationMs) }
+    override fun tap(displayId: Int, x: Int, y: Int, durationMs: Long): Boolean = valid(displayId) && guarded { tap(displayId, x, y, durationMs) }
 
-    override fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean = guarded { swipe(x1, y1, x2, y2, durationMs) }
+    override fun swipe(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean = valid(displayId) && guarded { swipe(displayId, x1, y1, x2, y2, durationMs) }
 
-    override fun key(keyCode: Int): Boolean = guarded { key(keyCode) }
+    override fun key(displayId: Int, keyCode: Int): Boolean = valid(displayId) && guarded { key(displayId, keyCode) }
 
-    override fun setText(text: String, append: Boolean): Boolean = guarded { setText(text, append) }
+    override fun setText(displayId: Int, text: String, append: Boolean): Boolean = valid(displayId) && guarded { setText(displayId, text, append) }
 
     private inline fun guarded(block: Automation.() -> Boolean): Boolean =
         runCatching { automation?.block() ?: false }.onFailure { Log.w(TAG, "automation call failed", it) }.getOrDefault(false)

@@ -36,7 +36,20 @@ class Observation(
 
 data class AppInfo(val label: String, val packageName: String, val activity: String)
 
-class Device(private val context: Context) {
+class Device(private val context: Context, val offscreen: Boolean = false) {
+    private var desktop: Desktop? = null
+    private var displayId = if (offscreen) -1 else 0
+    private val startActivity: String get() = if (offscreen) {
+        check(displayId > 0)
+        "am start --display $displayId -f 0x18000000"
+    } else "am start"
+
+    suspend fun close() {
+        displayId = if (offscreen) -1 else 0
+        desktop?.close()
+        desktop = null
+    }
+
 
     private var screenWidth = 0
     private var screenHeight = 0
@@ -53,6 +66,16 @@ class Device(private val context: Context) {
 
     /** Wakes the screen and dismisses an insecure keyguard. Returns an error if the device is locked. */
     suspend fun prepare(): String? {
+        if (offscreen) {
+            check(android.os.Build.VERSION.SDK_INT >= 34) { "Desktop mode requires Android 14 or newer" }
+            check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock the phone before starting a desktop task" }
+            val session = Desktop()
+            desktop = session
+            displayId = session.open()
+            screenWidth = Desktop.WIDTH
+            screenHeight = Desktop.HEIGHT
+            return null
+        }
         shell("input keyevent KEYCODE_WAKEUP")
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         if (keyguard.isKeyguardLocked) {
@@ -66,7 +89,7 @@ class Device(private val context: Context) {
     /** Waits for the UI to stop changing after an action, instead of sleeping a fixed time. */
     suspend fun settle(idleMs: Long = 120, timeoutMs: Long = 800) {
         val start = System.nanoTime()
-        val idle = runCatching { ShizukuShell.call { waitForIdle(idleMs, timeoutMs) } }.getOrDefault(false)
+        val idle = !offscreen && runCatching { ShizukuShell.call { waitForIdle(idleMs, timeoutMs) } }.getOrDefault(false)
         if (!idle) delay((idleMs - (System.nanoTime() - start) / 1_000_000).coerceAtLeast(0))
         // Check animation progress with the persistent connection only. A fallback
         // uiautomator process can take seconds per sample, so use it just once.
@@ -94,7 +117,7 @@ class Device(private val context: Context) {
         // A window that is still appearing (popup menu, dialog) briefly reports an empty tree.
         // Give it a moment, then retake the screenshot so both describe the same state.
         var retries = 0
-        while (treeResult.getOrNull()?.elements.isNullOrEmpty() && retries++ < 3) {
+        while ((!offscreen || lastObservation != null) && treeResult.getOrNull()?.elements.isNullOrEmpty() && retries++ < 3) {
             delay(350)
             treeResult = runCatching { dumpUi() }
             if (!treeResult.getOrNull()?.elements.isNullOrEmpty()) {
@@ -205,6 +228,7 @@ class Device(private val context: Context) {
     }
 
     private suspend fun screenshot(): Bitmap = withContext(Dispatchers.Default) {
+        if (offscreen) return@withContext checkNotNull(desktop).screenshot()
         val raw = ShizukuShell.bytes("screencap")
         decodeRaw(raw) ?: run {
             val png = ShizukuShell.bytes("screencap -p")
@@ -235,7 +259,8 @@ class Device(private val context: Context) {
                 screenHeight = h.toInt()
             }
         }
-        val xml = runCatching { ShizukuShell.dumpUi() }.getOrNull() ?: run {
+        val xml = runCatching { ShizukuShell.dumpUi(displayId) }.getOrNull() ?: run {
+            check(!offscreen) { "Virtual display UI unavailable" }
             check(!fastOnly) { "Fast UI dump unavailable" }
             val path = "/data/local/tmp/android-use-ui.xml"
             val result = shell("rm -f $path; timeout 15 uiautomator dump $path >/dev/null 2>&1; cat $path", 20_000)
@@ -298,14 +323,16 @@ class Device(private val context: Context) {
 
     private suspend fun tapDevice(x: Int, y: Int, long: Boolean): String {
         val verb = if (long) "Long-pressed" else "Tapped"
-        if (ShizukuShell.call { tap(x, y, if (long) 700L else 0L) }) return verb
+        if (ShizukuShell.call { tap(displayId, x, y, if (long) 700L else 0L) }) return verb
+        if (offscreen) return "$verb failed on virtual display"
         val cmd = if (long) "input swipe $x $y $x $y 700" else "input tap $x $y"
         return shell(cmd).describe(verb)
     }
 
     private suspend fun swipeDevice(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): Boolean {
         val duration = durationMs.coerceIn(50, 5000)
-        if (ShizukuShell.call { swipe(x1, y1, x2, y2, duration.toLong()) }) return true
+        if (ShizukuShell.call { swipe(displayId, x1, y1, x2, y2, duration.toLong()) }) return true
+        if (offscreen) return false
         return shell("input swipe $x1 $y1 $x2 $y2 $duration").ok
     }
 
@@ -376,8 +403,9 @@ class Device(private val context: Context) {
             tapElement(elementId)
             settle(150, 1_200)
         }
-        val direct = runCatching { ShizukuShell.call { setText(text, !clearFirst) } }.getOrDefault(false)
+        val direct = runCatching { ShizukuShell.call { setText(displayId, text, !clearFirst) } }.getOrDefault(false)
         if (!direct) {
+            if (offscreen) return "Typing failed: focus an editable field on the virtual display"
             if (clearFirst) {
                 val existing = elementId?.let { runCatching { element(it).text.length }.getOrNull() } ?: 0
                 val deletes = (existing + 10).coerceAtMost(200)
@@ -420,10 +448,13 @@ class Device(private val context: Context) {
     }
 
     private suspend fun pressKeyCode(code: Int): Boolean =
-        ShizukuShell.call { key(code) } || shell("input keyevent $code").ok
+        ShizukuShell.call { key(displayId, code) } || (!offscreen && shell("input keyevent $code").ok)
 
     suspend fun pressKey(key: String): String {
         val normalized = key.trim().lowercase()
+        if (offscreen && normalized !in setOf("back", "enter", "delete", "tab", "escape", "space", "page_up", "page_down")) {
+            return "Unknown key: $key is unavailable on the virtual display"
+        }
         if (normalized == "notifications") return shell("cmd statusbar expand-notifications").describe("Opened notifications")
         if (normalized == "quick_settings") return shell("cmd statusbar expand-settings").describe("Opened quick settings")
         val name = KEYS[normalized] ?: normalized.removePrefix("keycode_").uppercase().let { "KEYCODE_$it" }
@@ -452,14 +483,15 @@ class Device(private val context: Context) {
 
     suspend fun launchApp(query: String): String {
         val app = findApp(query) ?: return "No installed app matches \"$query\". Use list_apps to see what is installed."
-        val result = shell("am start -n ${quote("${app.packageName}/${app.activity}")} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000")
+        val flags = if (offscreen) "" else " -f 0x10200000"
+        val result = shell("$startActivity -n ${quote("${app.packageName}/${app.activity}")} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER$flags")
         return if (result.ok && "Error" !in result.output) "Launched ${app.label} (${app.packageName})"
         else "Failed to launch ${app.label}: ${result.output.take(300)}"
     }
 
     suspend fun openUri(uri: String, packageName: String?): String {
         val pkg = packageName?.takeIf { it.isNotBlank() }?.let { " -p ${quote(it)}" }.orEmpty()
-        val result = shell("am start -a android.intent.action.VIEW -d ${quote(uri)}$pkg")
+        val result = shell("$startActivity -a android.intent.action.VIEW -d ${quote(uri)}$pkg")
         return if (result.ok && "Error" !in result.output) "Opened $uri" else "Failed to open $uri: ${result.output.take(300)}"
     }
 
@@ -472,7 +504,7 @@ class Device(private val context: Context) {
             page == "app_notifications" -> " --es android.provider.extra.APP_PACKAGE ${quote(pkg ?: return "app_notifications needs a package")}"
             else -> ""
         }
-        val result = shell("am start -a $action$extra")
+        val result = shell("$startActivity -a $action$extra")
         return if (result.ok && "Error" !in result.output) "Opened Settings: $page" else "Failed to open $page settings: ${result.output.take(300)}"
     }
 
@@ -480,7 +512,7 @@ class Device(private val context: Context) {
     suspend fun composeSms(number: String, text: String, packageName: String?): String {
         val pkg = packageName?.takeIf { it.isNotBlank() }?.let { " -p ${quote(it)}" }.orEmpty()
         val uri = "smsto:" + number.filter { it.isDigit() || it == '+' }
-        val result = shell("am start -a android.intent.action.SENDTO -d ${quote(uri)} --es sms_body ${quote(text)}$pkg")
+        val result = shell("$startActivity -a android.intent.action.SENDTO -d ${quote(uri)} --es sms_body ${quote(text)}$pkg")
         return if (result.ok && "Error" !in result.output) {
             "Opened a message to $number with the text filled in. Check it on screen, then tap the Send button (do not press Enter)."
         } else "Failed to open the SMS composer: ${result.output.take(300)}"
@@ -489,7 +521,7 @@ class Device(private val context: Context) {
     suspend fun composeEmail(to: String, subject: String, body: String, packageName: String?): String {
         val uri = "mailto:" + Uri.encode(to, "@,") + "?subject=" + Uri.encode(subject) + "&body=" + Uri.encode(body)
         val pkg = packageName?.takeIf { it.isNotBlank() }?.let { " -p ${quote(it)}" }.orEmpty()
-        val result = shell("am start -a android.intent.action.SENDTO -d ${quote(uri)}$pkg")
+        val result = shell("$startActivity -a android.intent.action.SENDTO -d ${quote(uri)}$pkg")
         return if (result.ok && "Error" !in result.output) {
             "Opened an email draft to $to. Check the draft on screen and tap Send to send it."
         } else "Failed to open email composer: ${result.output.take(300)}"

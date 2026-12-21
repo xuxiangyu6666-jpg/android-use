@@ -9,6 +9,8 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.InputEvent
+import android.os.Build
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -50,11 +52,17 @@ internal class Automation {
      * the app below them) from the top down. Nodes hidden behind a higher window, such as the
      * keyboard, are left out. The active app window comes first so its package is reported.
      */
-    fun dump(): String? {
-        val windows = runCatching { automation.windows }.getOrDefault(emptyList())
+    private fun windows(displayId: Int): List<AccessibilityWindowInfo> {
+        if (displayId == 0) return runCatching { automation.windows }.getOrDefault(emptyList())
+        check(Build.VERSION.SDK_INT >= 34)
+        return automation.windowsOnAllDisplays[displayId].orEmpty()
+    }
+
+    fun dump(displayId: Int): String? {
+        val windows = windows(displayId)
         val out = StringBuilder(64 * 1024)
         out.append("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation=\"0\">")
-        if (windows.isEmpty()) {
+        if (windows.isEmpty() && displayId == 0) {
             appendNode(out, automation.rootInActiveWindow ?: return null, 0, 0, emptyList())
         } else {
             val screen = Rect().also { windows.forEach { w -> it.union(Rect().also(w::getBoundsInScreen)) } }
@@ -73,7 +81,8 @@ internal class Automation {
                 covered += bounds
             }
             // Put the app's active window first so the hierarchy's package is the foreground app.
-            val activeIndex = roots.indexOfFirst { (root, _) -> root.windowId == automation.rootInActiveWindow?.windowId }
+            val activeId = windows.firstOrNull { it.isActive }?.id
+            val activeIndex = roots.indexOfFirst { (root, _) -> root.windowId == activeId }
             val ordered = if (activeIndex > 0) listOf(roots[activeIndex]) + roots.filterIndexed { i, _ -> i != activeIndex } else roots
             ordered.forEachIndexed { index, (root, above) -> appendNode(out, root, index, 0, above) }
         }
@@ -127,46 +136,60 @@ internal class Automation {
         out.append('"')
     }
 
-    fun tap(x: Int, y: Int, durationMs: Long): Boolean {
-        val down = SystemClock.uptimeMillis()
-        if (!touch(MotionEvent.ACTION_DOWN, down, down, x, y)) return false
-        // A real finger stays down for a moment; zero-length taps get dropped by some views under load.
-        SystemClock.sleep(if (durationMs > 0) durationMs else 40)
-        return touch(MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), x, y)
+    private val setDisplayId by lazy {
+        InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
     }
 
-    fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean {
+    private fun inject(displayId: Int, event: InputEvent): Boolean {
+        if (displayId != 0) setDisplayId.invoke(event, displayId)
+        return automation.injectInputEvent(event, true)
+    }
+
+    fun tap(displayId: Int, x: Int, y: Int, durationMs: Long): Boolean {
         val down = SystemClock.uptimeMillis()
-        if (!touch(MotionEvent.ACTION_DOWN, down, down, x1, y1)) return false
+        if (!touch(displayId, MotionEvent.ACTION_DOWN, down, down, x, y)) return false
+        // A real finger stays down for a moment; zero-length taps get dropped by some views under load.
+        SystemClock.sleep(if (durationMs > 0) durationMs else 40)
+        return touch(displayId, MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), x, y)
+    }
+
+    fun swipe(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean {
+        val down = SystemClock.uptimeMillis()
+        if (!touch(displayId, MotionEvent.ACTION_DOWN, down, down, x1, y1)) return false
         val steps = (durationMs / 10).coerceIn(2, 200).toInt()
         for (i in 1..steps) {
             val f = i.toFloat() / steps
             SystemClock.sleep(durationMs / steps)
-            touch(MotionEvent.ACTION_MOVE, down, SystemClock.uptimeMillis(), (x1 + (x2 - x1) * f).toInt(), (y1 + (y2 - y1) * f).toInt())
+            touch(displayId, MotionEvent.ACTION_MOVE, down, SystemClock.uptimeMillis(), (x1 + (x2 - x1) * f).toInt(), (y1 + (y2 - y1) * f).toInt())
         }
-        return touch(MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), x2, y2)
+        return touch(displayId, MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), x2, y2)
     }
 
-    private fun touch(action: Int, downTime: Long, time: Long, x: Int, y: Int): Boolean {
+    private fun touch(displayId: Int, action: Int, downTime: Long, time: Long, x: Int, y: Int): Boolean {
         val event = MotionEvent.obtain(downTime, time, action, x.toFloat(), y.toFloat(), 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
         }
         return try {
-            automation.injectInputEvent(event, true)
+            inject(displayId, event)
         } finally {
             event.recycle()
         }
     }
 
-    fun key(keyCode: Int): Boolean {
+    fun key(displayId: Int, keyCode: Int): Boolean {
         val time = SystemClock.uptimeMillis()
         val down = KeyEvent(time, time, KeyEvent.ACTION_DOWN, keyCode, 0).apply { source = InputDevice.SOURCE_KEYBOARD }
         val up = KeyEvent(time, time, KeyEvent.ACTION_UP, keyCode, 0).apply { source = InputDevice.SOURCE_KEYBOARD }
-        return automation.injectInputEvent(down, true) && automation.injectInputEvent(up, true)
+        return inject(displayId, down) && inject(displayId, up)
     }
 
-    fun setText(text: String, append: Boolean): Boolean {
-        val focused = automation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+    fun setText(displayId: Int, text: String, append: Boolean): Boolean {
+        val focused = if (displayId == 0) automation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            else windows(displayId).firstNotNullOfOrNull { window ->
+                if (window.type == AccessibilityWindowInfo.TYPE_APPLICATION)
+                    window.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) else null
+            }
+        if (focused == null) return false
         if (!focused.isEditable) return false
         // A field showing only its hint reports the hint as text; don't append to that.
         val existing = focused.text?.toString().orEmpty().takeUnless { focused.isShowingHintText }.orEmpty()
