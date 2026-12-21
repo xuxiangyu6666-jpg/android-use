@@ -56,6 +56,14 @@ class ShellPolicyTest {
     }
 
     @Test
+    fun desktopScriptsUseTheDisplayAwareBridge() {
+        listOf("input tap 10 20", "echo ok; am start -n example", "/system/bin/screencap -p", "cmd statusbar expand-notifications")
+            .forEach { assertNotNull(it, ShellPolicy.desktopRestriction(it)) }
+        listOf("au tap 10 20 && au key back", "au wait text Ready 5", "au ui | grep Export", "sleep 5")
+            .forEach { assertNull(it, ShellPolicy.desktopRestriction(it)) }
+    }
+
+    @Test
     fun permitsOrdinaryChanges() {
         listOf("cmd uimode night yes", "svc wifi enable", "settings put system screen_brightness 120", "am start -a android.settings.SETTINGS")
             .forEach { assertNull(it, ShellPolicy.forbiddenReason(it)) }

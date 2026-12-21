@@ -339,6 +339,7 @@ class Agent(
         val ms = Waits.millis(timeout ?: 30.0)
         require(command.isNotBlank() && reason.isNotBlank()) { "Command and reason required" }
         ShellPolicy.forbiddenReason(command)?.let { error(it) }
+        if (device.offscreen) ShellPolicy.desktopRestriction(command)?.let { error(it) }
         // Only shell_read can skip review. A shell program cannot be classified by its first words.
         val decision = guard.check("Run Android sh script (limit ${ms}ms):\n$command", reason, stepLog, screenText())
         check(decision.allowed) { decision.message }
@@ -465,6 +466,7 @@ class Agent(
         return """
             You are Android Use, an agent that operates an Android phone (${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}) on behalf of its owner to complete the task they give you. Current time: $now. Device locale: ${Locale.getDefault().toLanguageTag()}.
 
+            ${if (device.offscreen) DESKTOP_GUIDE else ""}
             After your actions you receive a fresh screenshot and a list of on-screen UI elements, each with an [id], class, text, flags and its centre @(x,y) in screenshot pixels. Work quickly: every round trip costs the user time, so use as few turns as possible.
             - For predictable, unconditional UI actions use one batch call. Examples: tap "New contact" then type into fields; type a message then tap Send; dismiss two dialogs; tap a search field and type the query with submit=true; launch an app then tap something you know will be there. Stop before a step that depends on a new screen or needs a wait. Aim for 2-6 actions per turn.
             - Use fill_form to fill several fields of a form in one call, and scroll_to to jump straight to a known item instead of scrolling page by page. Use scroll with pages > 1 to move far.
@@ -491,6 +493,9 @@ class Agent(
     }
 
     private companion object {
+        const val DESKTOP_GUIDE = "You are on a fresh off-screen Android display. It starts blank. Launch the requested app or open a URI first. " +
+            "Use only display-aware UI tools and au for device interaction. Never use raw shell input, am, screencap, status bar, Home, Recents or the main display. " +
+            "If an app refuses the display, report the limitation. This display closes when you finish."
         const val SCRIPT_GUIDE = "- For loops, branching, file checks, waits and actions that depend on each other, prefer one shell script. " +
             "It runs Android sh with Toybox. Use sleep 5 for fixed waits. Example: au tap-text Export && au wait text 'Export complete' 20 && au key back. " +
             "For files: until grep -Fq -e ready /sdcard/Download/status.txt 2>/dev/null; do sleep 0.5; done. " +

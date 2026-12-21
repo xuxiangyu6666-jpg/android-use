@@ -29,6 +29,7 @@ data class RunState(
     val lastAction: String? = null,
     /** Started from the assistant chat: its notification leads back to the chat instead of the app. */
     val fromAssistant: Boolean = false,
+    val offscreen: Boolean = false,
 )
 
 /** Process-wide holder for the current task, shared between [AgentService] and the UI. */
@@ -50,14 +51,15 @@ object TaskRunner {
      * the assistant passes false so the agent can act on whatever the user was looking at.
      * Returns false if another task is already running.
      */
-    fun start(context: Context, task: String, fromHome: Boolean = true, onFinished: (suspend (AgentResult) -> Unit)? = null): Boolean {
+    fun start(context: Context, task: String, fromHome: Boolean = true, offscreen: Boolean = false, onFinished: (suspend (AgentResult) -> Unit)? = null): Boolean {
         if (_state.value.running) return false
         this.onFinished = onFinished
         steering.clear()
-        _state.value = RunState(running = true, task = task, phase = "Starting", fromAssistant = !fromHome)
+        _state.value = RunState(running = true, task = task, phase = "Starting", fromAssistant = !fromHome, offscreen = offscreen)
         context.startForegroundService(
             Intent(context, AgentService::class.java)
                 .putExtra(AgentService.EXTRA_TASK, task)
+                .putExtra(AgentService.EXTRA_DESKTOP, offscreen)
                 .putExtra(AgentService.EXTRA_FROM_HOME, fromHome),
         )
         return true
@@ -90,7 +92,7 @@ object TaskRunner {
     val paused: StateFlow<Boolean> = _paused.asStateFlow()
 
     fun setPaused(paused: Boolean) {
-        _paused.value = paused && _state.value.running
+        _paused.value = paused && _state.value.running && !_state.value.offscreen
     }
 
     suspend fun awaitResumed() {
@@ -113,15 +115,23 @@ object TaskRunner {
     private fun phase(text: String) = _state.update { it.copy(phase = text) }
 
     /** Runs the task and the optional WhatsApp report. Called from the service's coroutine. */
-    suspend fun execute(context: Context, task: String, fromHome: Boolean): AgentResult {
+    suspend fun execute(context: Context, task: String, fromHome: Boolean, offscreen: Boolean): AgentResult {
+        val device = Device(context, offscreen)
+        return try {
+            runOnDevice(context, task, fromHome, device)
+        } finally {
+            runCatching { device.close() }.onFailure { Log.w("AndroidUse", "Display cleanup failed", it) }
+        }
+    }
+
+    private suspend fun runOnDevice(context: Context, task: String, fromHome: Boolean, device: Device): AgentResult {
         trace = RunTraceStore.start()
-        trace?.event("run_start", "task" to task, "fromHome" to fromHome.toString(),
+        trace?.event("run_start", "task" to task, "offscreen" to device.offscreen.toString(), "fromHome" to fromHome.toString(),
             "chatId" to dev.pegoku.androiduse.assistant.ChatEngine.currentChat.value.toString(),
             "version" to dev.pegoku.androiduse.BuildConfig.VERSION_NAME)
         val settings = Settings(context)
         trace?.event("settings", "model" to settings.model, "fastModel" to settings.fastModel,
             "effort" to settings.effort, "maxSteps" to settings.maxSteps.toString(), "reportEnabled" to settings.reportEnabled.toString())
-        val device = Device(context)
         fun agent(maxSteps: Int, task: String) = Agent(
             context = context,
             trace = trace,
@@ -143,12 +153,15 @@ object TaskRunner {
             shellEnabled = settings.shellEnabled,
         )
 
+        var prepared = false
         val result = try {
             phase("Preparing device")
             device.prepare()?.let { error(it) }
-            if (fromHome) device.pressKey("home")
-            // Either way, give the previous screen (the app or the assistant overlay) time to get out of the way.
-            delay(600)
+            prepared = true
+            if (!device.offscreen) {
+                if (fromHome) device.pressKey("home")
+                delay(600)
+            }
             phase("Working on task")
             log(LogKind.Info, "Task: $task")
             agent(settings.maxSteps, task).run(task)
@@ -162,7 +175,7 @@ object TaskRunner {
         log(if (result.success) LogKind.Done else LogKind.Error, (if (result.success) "Done: " else "Failed: ") + result.summary)
 
         trace?.event("task_end", "success" to result.success.toString(), "summary" to result.summary)
-        if (settings.reportEnabled && settings.reportChat.isNotBlank()) {
+        if (prepared && settings.reportEnabled && settings.reportChat.isNotBlank()) {
             phase("Reporting to WhatsApp")
             log(LogKind.Info, "Reporting result to WhatsApp chat \"${settings.reportChat}\"")
             val message = buildString {

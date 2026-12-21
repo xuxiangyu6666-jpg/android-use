@@ -51,9 +51,12 @@ class AgentService : Service() {
         } else {
             startForeground(ID_RUN, liveNotification(TaskRunner.state.value, null, null, CodexUsageStore.usage.value))
         }
+        val offscreen = intent.getBooleanExtra(EXTRA_DESKTOP, false)
         @Suppress("DEPRECATION")
+        val lock = if (offscreen) PowerManager.PARTIAL_WAKE_LOCK else
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP
         wakeLock = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "android-use:task")
+            .newWakeLock(lock, "android-use:task")
             .apply { acquire(60 * 60_000L) }
 
         scope.launch { CodexUsageStore.refresh() }
@@ -67,7 +70,7 @@ class AgentService : Service() {
         }
         TaskRunner.job = scope.launch {
             try {
-                val result = TaskRunner.execute(this@AgentService, task, intent.getBooleanExtra(EXTRA_FROM_HOME, true))
+                val result = TaskRunner.execute(this@AgentService, task, intent.getBooleanExtra(EXTRA_FROM_HOME, true), offscreen)
                 ResultNotification.show(this@AgentService, task, result)
             } finally {
                 withContext(NonCancellable) {
@@ -96,6 +99,7 @@ class AgentService : Service() {
         )
 
     companion object {
+        const val EXTRA_DESKTOP = "offscreen"
         const val EXTRA_TASK = "task"
         const val EXTRA_FROM_HOME = "from_home"
         private const val ACTION_STOP = "dev.pegoku.androiduse.STOP"

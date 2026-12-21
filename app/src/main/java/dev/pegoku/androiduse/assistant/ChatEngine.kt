@@ -61,6 +61,13 @@ data class ChatMessage(
 /** What was on screen when the assistant opened, offered to the model only when the user shares it. */
 class SharedScreen(val thumbnail: Bitmap, val jpegBase64: String, val text: String, val app: String?)
 
+internal fun desktopTask(text: String): String? {
+    val command = text.trim()
+    val prefix = "/desktop"
+    if (!command.startsWith(prefix) || command.getOrNull(prefix.length)?.isWhitespace() != true) return null
+    return command.drop(prefix.length).trim().takeIf { it.isNotEmpty() }
+}
+
 /**
  * The assistant conversation. Questions are answered directly (with web search); requests to do
  * something on the phone are handed to the agent through the operate_phone tool, and the
@@ -84,7 +91,7 @@ object ChatEngine {
     /** Answers the agent's pending question and, if a task is waiting on it, steps aside again. */
     fun answerQuestion(id: Int, text: String) {
         Questions.answer(id, text)
-        if (TaskRunner.state.value.running) _minimize.tryEmit(Unit)
+        if (TaskRunner.state.value.running && !TaskRunner.state.value.offscreen) _minimize.tryEmit(Unit)
     }
     private var job: Job? = null
     private val client = CodexClient()
@@ -184,6 +191,7 @@ object ChatEngine {
     fun runTask(context: Context, task: String, fromHome: Boolean = true): Boolean {
         if (_busy.value || task.isBlank() || TaskRunner.state.value.running) return false
         val app = context.applicationContext
+        val desktop = desktopTask(task)
         add(ChatMessage(ids.incrementAndGet(), ChatRole.User, task.trim()))
         history += buildJsonObject {
             put("type", "message")
@@ -200,7 +208,7 @@ object ChatEngine {
         }
         _busy.value = true
         persist()
-        return startTask(app, callId, task.trim(), fromHome)
+        return startTask(app, callId, desktop ?: task.trim(), fromHome, offscreen = desktop != null)
     }
 
     /** What the owner said to the running task, folded into its outcome for the chat model. */
@@ -216,7 +224,7 @@ object ChatEngine {
         add(ChatMessage(ids.incrementAndGet(), ChatRole.User, text.trim()))
         persist()
         // The task waits while the overlay covers the screen; step aside so it can act on this.
-        _minimize.tryEmit(Unit)
+        if (!TaskRunner.state.value.offscreen) _minimize.tryEmit(Unit)
         return true
     }
 
@@ -231,6 +239,12 @@ object ChatEngine {
         if (_busy.value || (text.isBlank() && attachments.isEmpty())) return
         val app = context.applicationContext
         ResultNotification.dismiss(app)
+        // Route only explicit owner commands here. A model-generated operate_phone
+        // argument cannot switch display modes.
+        if (desktopTask(text) != null) {
+            runTask(app, text, fromHome = false)
+            return
+        }
         add(ChatMessage(ids.incrementAndGet(), ChatRole.User, text.trim(), image = screen?.thumbnail, attachments = attachments))
         history += buildJsonObject {
             put("type", "message")
@@ -337,11 +351,11 @@ object ChatEngine {
      * Hands [task] to the agent. The overlay steps aside while it runs and comes back with the
      * outcome; a result notification offers a reply box and a new chat for when it isn't open.
      */
-    private fun startTask(context: Context, callId: String, task: String, fromHome: Boolean): Boolean {
+    private fun startTask(context: Context, callId: String, task: String, fromHome: Boolean, offscreen: Boolean = false): Boolean {
         val statusId = ids.incrementAndGet()
         add(ChatMessage(statusId, ChatRole.Task, task))
         synchronized(steers) { steers.clear() }
-        val started = TaskRunner.start(context, task, fromHome = fromHome) { result ->
+        val started = TaskRunner.start(context, task, fromHome = fromHome, offscreen = offscreen) { result ->
             questionWatcher?.cancel()
             upsert(ChatMessage(statusId, ChatRole.Task, task, success = result.success, detail = result.summary))
             history += buildJsonObject {
@@ -352,11 +366,24 @@ object ChatEngine {
                 put("output", (if (result.success) "Done. " else "Failed. ") + result.summary +
                     steered.takeIf { it.isNotEmpty() }?.joinToString("\n", "\nWhile it ran, the owner told the agent:\n") { "- $it" }.orEmpty())
             }
-            persist()
-            reopen(context)
-            withContext(Dispatchers.Main) { respond(context) }
+            if (offscreen) {
+                // A second agent turn could start on the main display. Deliver the result directly.
+                add(ChatMessage(ids.incrementAndGet(), ChatRole.Assistant, result.summary))
+                history += buildJsonObject {
+                    put("type", "message")
+                    put("role", "assistant")
+                    put("content", result.summary)
+                }
+                _busy.value = false
+                persist()
+            } else {
+                persist()
+                reopen(context)
+                withContext(Dispatchers.Main) { respond(context) }
+            }
         }
         if (started) {
+            if (offscreen) return true
             _minimize.tryEmit(Unit)
             // If the agent needs to ask something, bring the overlay back so the question is in front of the user.
             questionWatcher?.cancel()

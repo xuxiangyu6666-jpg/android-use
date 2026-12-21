@@ -106,8 +106,32 @@ of the screen, both usage limits, and a **Stop** button. The app's Codex card sh
 weekly limits with their reset times. The app follows the system's light or dark theme with its own
 colors; **Settings > Appearance** switches to the wallpaper's colors instead.
 
-The phone must be unlocked while a task runs. The agent presses Home, then works in the foreground.
+Keep the phone unlocked while a task runs. By default the agent works on the foreground display.
 Tap **Stop** in the app or in the notification to abort.
+
+### Run a task off-screen
+
+On Android 14 or newer with a current Shizuku release, start a text message with
+`/desktop` followed by the full task. For example, try this in chat.
+
+```text
+/desktop Open Amazon in the browser, compare three USB-C hubs under €40 and report the prices. Do not buy anything.
+```
+
+Android Use creates a temporary 720 × 1280 virtual display. The agent starts with
+a blank screen, launches apps there and uses that display for screenshots, accessibility,
+touch and text input. You can use the main screen meanwhile. Questions and approvals
+are available in notifications and chat. The display closes when the task ends or
+you tap Stop. The result stays in chat. Repeat the prefix for each new desktop task.
+
+- If Android cannot grant independent focus, setup fails. The agent does not retry on
+  the main screen. Some apps block secondary displays, reuse an existing instance
+  or show protected content as black. Android may route system dialogs to the phone.
+- The display shares accounts, files, notifications and app data with the phone.
+  Actions have real effects. Use `au` for UI interaction inside scripts. Shell access
+  is optional and still device-wide. The desktop provides no security sandbox.
+- This mode accepts a self-contained text task. It does not import the current screen
+  or attachments. Keep the phone unlocked. This is separate from running with the phone locked.
 
 ## Shell access and approvals
 
@@ -238,8 +262,7 @@ run locally and accept positive durations up to 120 seconds per action.
   the agent saw. It triggers when at least 1% of pixels differ by 24 or more in any
   RGB channel. Animations can trigger it too.
 
-UI actions, screenshots and accessibility reads use the foreground display. A task
-can keep running in a service, but the owner and the agent share that display.
+UI actions, screenshots and accessibility reads use the display selected at task start.
 
 Only the latest screenshot is sent in full, which keeps long tasks cheap. Text is set directly on
 the focused field through accessibility. If that fails, the agent falls back to `input text` or a

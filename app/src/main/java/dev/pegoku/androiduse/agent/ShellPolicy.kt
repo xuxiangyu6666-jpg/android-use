@@ -50,6 +50,13 @@ object ShellPolicy {
         }
     }
 
+    // Catch common accidental uses of tools that default to the physical display.
+    // Free-form scripts still require review and are not a security sandbox.
+    private val physicalDisplay = Regex("""(?:^|[\s;&|(`/])(?:input|am|monkey|screencap|screenrecord|uiautomator|wm|cmd|service|svc)(?=\s|$)""")
+
+    fun desktopRestriction(command: String): String? =
+        if (physicalDisplay.containsMatchIn(command)) "Use au or a display-aware tool for desktop interaction." else null
+
     private val FORBIDDEN = listOf(
         Regex("""(^|[\s;&|(`])rm\s"""),
         Regex("""\bpm\s+(uninstall|clear|disable(-user)?|suspend|hide|revoke|reset-permissions)\b"""),
