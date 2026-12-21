@@ -1,5 +1,7 @@
 package dev.pegoku.androiduse;
 
+import dev.pegoku.androiduse.IScriptHost;
+
 interface IShellService {
     // Reserved by Shizuku for tearing down the user service.
     void destroy() = 16777114;
@@ -28,4 +30,5 @@ interface IShellService {
 
     // Runs a program directly (no shell parsing). Same "<exitCode>\n<output>" format as run().
     String exec(in String[] argv, long timeoutMs) = 9;
+    String script(String command, long timeoutMs, IScriptHost host) = 10;
 }

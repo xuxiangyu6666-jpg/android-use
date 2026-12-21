@@ -4,6 +4,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.File
 import dev.pegoku.androiduse.IShellService
+import dev.pegoku.androiduse.IScriptHost
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
@@ -46,6 +47,9 @@ class ShellService : IShellService.Stub() {
         runCatching { automation?.block() ?: false }.onFailure { Log.w(TAG, "automation call failed", it) }.getOrDefault(false)
 
     override fun run(command: String, timeoutMs: Long): String = runProcess(ProcessBuilder("sh", "-c", command), timeoutMs)
+
+    override fun script(command: String, timeoutMs: Long, host: IScriptHost): String =
+        ScriptRunner.run(command, timeoutMs, host::active, host::invoke)
 
     override fun exec(argv: Array<String>, timeoutMs: Long): String = runProcess(ProcessBuilder(*argv), timeoutMs)
 
