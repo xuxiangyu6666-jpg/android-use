@@ -106,7 +106,7 @@ of the screen, both usage limits, and a **Stop** button. The app's Codex card sh
 weekly limits with their reset times. The app follows the system's light or dark theme with its own
 colors; **Settings > Appearance** switches to the wallpaper's colors instead.
 
-Keep the phone unlocked while a task runs. By default the agent works on the foreground display.
+Keep the phone unlocked for foreground tasks. By default the agent works on the foreground display.
 Tap **Stop** in the app or in the notification to abort.
 
 ### Run a task off-screen
@@ -131,7 +131,12 @@ you tap Stop. The result stays in chat. Repeat the prefix for each new desktop t
   Actions have real effects. Use `au` for UI interaction inside scripts. Shell access
   is optional and still device-wide. The desktop provides no security sandbox.
 - This mode accepts a self-contained text task. It does not import the current screen
-  or attachments. Keep the phone unlocked. This is separate from running with the phone locked.
+  or attachments.
+- By default a desktop task requires an unlocked phone and stops if the phone locks.
+  To let new tasks use your apps while the phone stays locked, enable **Settings >
+  Virtual desktop > Allow tasks while locked**. Turning it off stops any task using
+  that permission. Android can refuse this display mode, and individual apps may
+  still require authentication.
 
 ## Shell access and approvals
 

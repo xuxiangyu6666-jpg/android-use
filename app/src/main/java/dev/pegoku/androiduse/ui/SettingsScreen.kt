@@ -104,6 +104,7 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
             }
             item { ModelsSection(settings) }
             item { AgentSection(settings) }
+            if (Build.VERSION.SDK_INT >= 34) item { DesktopSection(settings) }
             item { SafetySection(settings) }
             item { ReportingSection(settings) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) item { AppearanceSection() }
@@ -245,6 +246,23 @@ private fun AgentSection(settings: Settings) {
             )
             Hint("A step is one action on the phone. The task fails once this many are used.")
         }
+    }
+}
+
+@Composable
+private fun DesktopSection(settings: Settings) {
+    var allowLocked by remember { mutableStateOf(settings.allowDesktopWhileLocked) }
+    Section("Virtual desktop") {
+        SwitchRow(
+            title = "Allow tasks while locked",
+            description = if (allowLocked) {
+                "Desktop tasks can use your apps while the phone stays locked. Turning this off stops tasks using this permission."
+            } else {
+                "Desktop tasks require an unlocked phone and stop when it locks."
+            },
+            checked = allowLocked,
+            onCheckedChange = { allowLocked = it; settings.allowDesktopWhileLocked = it },
+        )
     }
 }
 
