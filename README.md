@@ -111,8 +111,10 @@ Tap **Stop** in the app or in the notification to abort.
 
 ### Run a task off-screen
 
-On Android 14 or newer with a current Shizuku release, start a text message with
-`/desktop` followed by the full task. For example, try this in chat.
+Tasks use the main screen unless you ask for background operation in the current
+message. On Android 14 or newer with a current Shizuku release, you can say
+“Open Amazon and compare three USB-C hubs in the background.” For a direct
+request that skips chat interpretation, start with `/background` or `/desktop`.
 
 ```text
 /desktop Open Amazon in the browser, compare three USB-C hubs under €40 and report the prices. Do not buy anything.
@@ -122,7 +124,8 @@ Android Use creates a temporary 720 × 1280 virtual display. The agent starts wi
 a blank screen, launches apps there and uses that display for screenshots, accessibility,
 touch and text input. You can use the main screen meanwhile. Questions and approvals
 are available in notifications and chat. The display closes when the task ends or
-you tap Stop. The result stays in chat. Repeat the prefix for each new desktop task.
+you tap Stop. The result stays in chat. Ask for background operation again for
+each new task. The lock-screen setting alone never selects the virtual desktop.
 
 - If Android cannot grant independent focus, setup fails. The agent does not retry on
   the main screen. Some apps block secondary displays, reuse an existing instance
@@ -130,8 +133,8 @@ you tap Stop. The result stays in chat. Repeat the prefix for each new desktop t
 - The display shares accounts, files, notifications and app data with the phone.
   Actions have real effects. Use `au` for UI interaction inside scripts. Shell access
   is optional and still device-wide. The desktop provides no security sandbox.
-- This mode accepts a self-contained text task. It does not import the current screen
-  or attachments.
+- Direct commands take a self-contained text task. They do not import the current
+  screen or attachments.
 - By default a desktop task requires an unlocked phone and stops if the phone locks.
   To let new tasks use your apps while the phone stays locked, enable **Settings >
   Virtual desktop > Allow tasks while locked**. Turning it off stops any task using
