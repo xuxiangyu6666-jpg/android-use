@@ -49,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import dev.pegoku.androiduse.agent.RunTraceStore
 import dev.pegoku.androiduse.assistant.ChatStore
+import dev.pegoku.androiduse.assistant.SpeechLanguage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +105,7 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
             }
             item { ModelsSection(settings) }
             item { AgentSection(settings) }
+            item { VoiceInputSection(settings) }
             if (Build.VERSION.SDK_INT >= 34) item { DesktopSection(settings) }
             item { SafetySection(settings) }
             item { ReportingSection(settings) }
@@ -246,6 +248,46 @@ private fun AgentSection(settings: Settings) {
             )
             Hint("A step is one action on the phone. The task fails once this many are used.")
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VoiceInputSection(settings: Settings) {
+    var language by remember { mutableStateOf(settings.speechLanguage) }
+    var expanded by remember { mutableStateOf(false) }
+    Section("Voice input") {
+        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+            OutlinedTextField(
+                value = language.label,
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                label = { Text("Speech-to-text language") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            )
+            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                SpeechLanguage.entries.forEach { choice ->
+                    DropdownMenuItem(
+                        text = { Text(choice.label) },
+                        onClick = {
+                            settings.speechLanguage = choice
+                            language = choice
+                            expanded = false
+                        },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                    )
+                }
+            }
+        }
+        Hint(
+            when {
+                language != SpeechLanguage.Automatic -> "Applies to the microphone in chat and the assistant overlay."
+                Build.VERSION.SDK_INT >= 34 -> "Android can switch between downloaded languages. If it picks the wrong one, choose a language above."
+                else -> "Automatic uses your phone’s default language on this Android version."
+            },
+        )
     }
 }
 

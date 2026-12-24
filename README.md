@@ -85,7 +85,12 @@ assistant over whatever app you're in:
 - **Recent chats:** the last conversations are listed in the app's drawer and when you open a new
   chat in the overlay; tap one to pick it up where it left off (screenshots aren't kept). Delete
   any with the bin icon.
-- **Other controls:** a mic for voice input, read-aloud, copy, new chat and minimize.
+- **Voice input** works in chat and the overlay. Under **Settings > Voice input**, choose
+  English (US or UK), Spanish (Spain or Mexico), Catalan, or leave **Automatic** selected.
+  On Android 14 and later, Automatic asks the speech recognizer to detect and switch languages.
+  Support varies by recognizer and may require language downloads. Older Android versions use
+  the recognizer's default language in Automatic mode. This setting leaves read-aloud unchanged.
+- **Other controls:** read-aloud, copy, new chat and minimize.
 
 Chat replies use the fast model. Phone tasks use the
 agent described below.
