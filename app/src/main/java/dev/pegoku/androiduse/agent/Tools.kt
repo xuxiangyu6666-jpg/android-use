@@ -173,7 +173,13 @@ object Tools {
     )
 
     /** All tools; the free-form shell tool is only offered when the owner enabled it. */
-    fun definitions(shellEnabled: Boolean): JsonArray = buildJsonArray {
+    fun definitions(shellEnabled: Boolean, canRequestSteps: Boolean = false): JsonArray = buildJsonArray {
+        if (canRequestSteps) add(tool(
+            "request_steps",
+            "Ask the reviewer for additional turns for this task only. Request only what is needed to finish and verify.",
+            Param("steps", "integer", "Number of additional turns, not the total."),
+            Param("reason", "string", "Verified progress, remaining actions, and why this many turns are needed."),
+        ))
         add(batch(shellEnabled))
         base.forEach { if (!shellEnabled || it.jsonObject["name"]?.jsonPrimitive?.content !in WAITS) add(it) }
         add(shellRead)

@@ -237,7 +237,7 @@ private fun AgentSection(settings: Settings) {
     Section("Task limits") {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Max steps per task", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text("Initial steps per task", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Text(maxSteps.roundToInt().toString(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 15.sp), color = MaterialTheme.colorScheme.primary)
             }
             Slider(
@@ -246,7 +246,7 @@ private fun AgentSection(settings: Settings) {
                 onValueChangeFinished = { settings.maxSteps = maxSteps.roundToInt() },
                 valueRange = 5f..300f,
             )
-            Hint("A step is one action on the phone. The task fails once this many are used.")
+            Hint("Each step is one model turn. A reviewer can approve extra steps, up to twice the initial total.")
         }
     }
 }

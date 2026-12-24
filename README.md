@@ -97,6 +97,11 @@ agent described below.
 
 ## Models
 
+The initial budget is 60 model turns by default. In the last eight turns the agent can
+request a specific number of extra turns. The reviewer checks progress and the remaining
+plan. Only explicit approval adds those turns. Extensions combined can at most double the
+initial budget for that run. Action approvals and loop detection still apply.
+
 Routine steps run on a **fast model** (default `gpt-6.1-terra`). The **main model**
 (default `gpt-6.1-sol`) takes over for a few turns when an action fails, the agent
 repeats itself, or a turn changes nothing. Only the main model can end a task, so a "done" from the
