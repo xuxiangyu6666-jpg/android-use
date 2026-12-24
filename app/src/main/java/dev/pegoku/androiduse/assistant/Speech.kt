@@ -3,16 +3,32 @@ package dev.pegoku.androiduse.assistant
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.pegoku.androiduse.Settings
 import java.util.Locale
+
+internal fun recognitionIntent(language: SpeechLanguage): Intent =
+    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        if (language.tag != null) {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.tag)
+        } else if (Build.VERSION.SDK_INT >= 34) {
+            // Leave the candidate list open to all languages the recognizer supports.
+            putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+            putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+        }
+    }
 
 /** Voice input for the chat's mic button, shared by the app and the overlay. */
 class SpeechInput(private val activity: ComponentActivity) {
@@ -34,17 +50,24 @@ class SpeechInput(private val activity: ComponentActivity) {
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
-            partial = "Speech recognition isn't available on this device"
+            Toast.makeText(activity, "Speech recognition isn't available on this device", Toast.LENGTH_LONG).show()
             return
         }
         val rec = recognizer ?: SpeechRecognizer.createSpeechRecognizer(activity).also { recognizer = it }
+        val language = Settings(activity).speechLanguage
         rec.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { listening = true; partial = "" }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { listening = false }
-            override fun onError(error: Int) { listening = false; partial = "" }
+            override fun onError(error: Int) {
+                listening = false
+                partial = ""
+                if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                    Toast.makeText(activity, "Speech language unavailable. Download the language on your phone or choose another in Settings > Voice input.", Toast.LENGTH_LONG).show()
+                }
+            }
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onPartialResults(partialResults: Bundle?) {
                 partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { partial = it }
@@ -57,11 +80,7 @@ class SpeechInput(private val activity: ComponentActivity) {
                     ?.let(onResult)
             }
         })
-        rec.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true),
-        )
+        rec.startListening(recognitionIntent(language))
     }
 
     /** Call from the activity's onRequestPermissionsResult; starts listening once the mic is allowed. */

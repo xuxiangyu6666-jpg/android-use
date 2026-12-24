@@ -2,6 +2,7 @@ package dev.pegoku.androiduse
 
 import android.content.Context
 import android.content.SharedPreferences
+import dev.pegoku.androiduse.assistant.SpeechLanguage
 
 class Settings(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -18,6 +19,10 @@ class Settings(context: Context) {
     var effort: String
         get() = prefs.getString("effort", "low") ?: "low"
         set(value) = prefs.edit().putString("effort", value).apply()
+
+    var speechLanguage: SpeechLanguage
+        get() = SpeechLanguage.fromTag(prefs.getString("speech_language", null))
+        set(value) = prefs.edit().putString("speech_language", value.tag).apply()
 
     var maxSteps: Int
         get() = prefs.getInt("max_steps", 60)
