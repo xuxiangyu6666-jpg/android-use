@@ -129,8 +129,17 @@ class Device(
         var treeResult = treeJob.await()
         // A window that is still appearing (popup menu, dialog) briefly reports an empty tree.
         // Give it a moment, then retake the screenshot so both describe the same state.
+        // WebViews can expose no elements for the entire session. A fresh dump per
+        // observation still discovers new dialogs without three extra waits every turn.
+        val previous = lastObservation?.tree
+        val current = treeResult.getOrNull()
+        val retryLimit = when {
+            previous != null && previous.elements.isEmpty() && previous.packageName == current?.packageName -> 0
+            current?.packageName != null -> 1
+            else -> 3
+        }
         var retries = 0
-        while ((!offscreen || lastObservation != null) && treeResult.getOrNull()?.elements.isNullOrEmpty() && retries++ < 3) {
+        while ((!offscreen || lastObservation != null) && treeResult.getOrNull()?.elements.isNullOrEmpty() && retries++ < retryLimit) {
             delay(350)
             treeResult = runCatching { dumpUi() }
             if (!treeResult.getOrNull()?.elements.isNullOrEmpty()) {

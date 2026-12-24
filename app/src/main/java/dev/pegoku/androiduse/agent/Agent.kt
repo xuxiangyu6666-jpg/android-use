@@ -45,6 +45,7 @@ class Agent(
     private val shellEnabled: Boolean,
 ) {
     private var task = ""
+    private val navigation = NavigationLoop()
     private val stepLog = mutableListOf<String>()
 
     private val client = CodexClient(onEvent = { kind, detail -> trace?.event(kind, "detail" to detail) })
@@ -77,6 +78,7 @@ class Agent(
             }
             TaskRunner.takeSteering().forEach { text ->
                 this.task += "\n\nLater instruction from the owner: $text"
+                navigation.reset()
                 guard.addInstruction(text)
                 history += Raw(userMessage(
                     "The owner sent this while you work. It comes from the owner, so follow it; where it conflicts with the original task, it wins:\n$text",
@@ -84,7 +86,25 @@ class Agent(
                 escalate("following your new instructions")
             }
             val t0 = System.currentTimeMillis()
-            history += observe(step)
+            val previous = device.lastObservation
+            val screen = observe(step)
+            history += screen
+            val current = checkNotNull(device.lastObservation)
+            if (previous?.tree?.packageName != current.tree?.packageName) navigation.reset()
+            val same = previous != null && previous.bitmap.width == current.bitmap.width &&
+                previous.bitmap.height == current.bitmap.height &&
+                !Waits.changed(sample(previous), sample(current))
+            if (actedSinceObservation && same) escalate("the last actions changed nothing")
+            actedSinceObservation = false
+            when (navigation.observe(same)) {
+                NavigationLoop.Decision.STOP -> return AgentResult(false,
+                    "Stopped repeated navigation after reversing direction or seeing no visible progress. Changes may be partial. Verify the current state before retrying.")
+                NavigationLoop.Decision.WARN -> {
+                    escalate("repeated navigation")
+                    history += Raw(userMessage("Repeated gestures or reversals detected. Stop scrolling back and forth. Use a different approach, ask the owner, or finish with the blocker."))
+                }
+                NavigationLoop.Decision.CONTINUE -> Unit
+            }
             val t1 = System.currentTimeMillis()
             val stepModel = if (fastModel == null || smartTurns > 0) model else fastModel
             if (smartTurns > 0) smartTurns--
@@ -206,7 +226,9 @@ class Agent(
             actedSinceObservation = true
         }
         device.access?.checkAccess()
-        execute(name, args)
+        execute(name, args).also {
+            if (name != "batch" && name !in PASSIVE_ACTIONS) navigation.action(name, args)
+        }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -390,7 +412,14 @@ class Agent(
 
     private var smartTurns = 0
     private var actedSinceObservation = false
-    private var lastScreenSignature: Int? = null
+
+    // Accessibility can be empty or stale in WebViews. Compare the content area visually.
+    private fun sample(obs: Observation): IntArray {
+        val bitmap = obs.bitmap
+        return IntArray(48 * 80) { i ->
+            bitmap.getPixel((i % 48) * bitmap.width / 48, (i / 48 + 5) * bitmap.height / 90)
+        }
+    }
 
     /** Hands the next [turns] steps to the careful model when the fast one runs into trouble. */
     private fun escalate(reason: String, turns: Int = 3) {
@@ -416,9 +445,6 @@ class Agent(
         val obs = device.observe()
         onScreen(obs)
         val signature = obs.tree?.signature()
-        if (actedSinceObservation && signature != null && signature == lastScreenSignature) escalate("the last actions changed nothing")
-        lastScreenSignature = signature
-        actedSinceObservation = false
         val app = obs.tree?.packageName
         val text = buildString {
             append("Step $step/$maxSteps. Foreground app: ${app ?: "unknown"}\n")
