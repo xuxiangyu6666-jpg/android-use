@@ -213,7 +213,9 @@ object TaskRunner {
         val callback = onFinished
         onFinished = null
         trace?.event("run_end", "success" to _state.value.result?.success?.toString(), "summary" to _state.value.result?.summary)
+        val completed = trace
         trace = null
-        callback?.invoke(_state.value.result ?: AgentResult(false, "Stopped before finishing"))
+        val result = _state.value.result ?: AgentResult(false, "Stopped before finishing")
+        callback?.invoke(result.copy(activity = completed?.activitySummary().orEmpty()))
     }
 }

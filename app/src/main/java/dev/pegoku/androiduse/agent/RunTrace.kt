@@ -12,6 +12,8 @@ import dev.pegoku.androiduse.assistant.SavedChat
 
 /** Append each event before continuing, so stopped or crashed runs remain inspectable. */
 class RunTrace(private val file: File) {
+    fun activitySummary() = ActionHistory.summary(file)
+
     private val started = System.nanoTime()
     private var sequence = 0
 
@@ -31,6 +33,9 @@ class RunTrace(private val file: File) {
 
 object RunTraceStore {
     private lateinit var directory: File
+
+    fun restoreActivity(chatId: Long, history: List<kotlinx.serialization.json.JsonElement>) =
+        ActionHistory.restore(directory, chatId, history)
 
     fun init(filesDir: File) { directory = File(filesDir, "traces").apply { mkdirs() } }
 

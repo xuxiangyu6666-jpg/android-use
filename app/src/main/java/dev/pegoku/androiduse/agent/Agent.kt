@@ -28,7 +28,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class AgentResult(val success: Boolean, val summary: String)
+data class AgentResult(val success: Boolean, val summary: String, val activity: String = "")
 
 /** Observe → ask the model → act loop driving the phone through [Device]. */
 class Agent(

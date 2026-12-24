@@ -18,17 +18,8 @@ internal class NavigationLoop {
     }
 
     fun action(tool: String, args: JsonObject) {
-        fun coord(key: String) = args[key]?.jsonPrimitive?.doubleOrNull ?: 0.0
         val direction = when (tool) {
-            "scroll" -> args["direction"]?.jsonPrimitive?.content ?: "down"
-            "swipe" -> {
-                val dx = coord("x2") - coord("x1")
-                val dy = coord("y2") - coord("y1")
-                // Express direction as content navigation, like scroll.
-                if (abs(dx) > abs(dy)) {
-                    if (dx < 0) "right" else "left"
-                } else if (dy < 0) "down" else "up"
-            }
+            "scroll", "swipe" -> scrollDirection(tool, args)
             "tap" -> null
             else -> return reset()
         }
@@ -55,4 +46,15 @@ internal class NavigationLoop {
             else -> Decision.CONTINUE
         }
     }
+}
+
+internal fun scrollDirection(tool: String, args: JsonObject): String {
+    if (tool == "scroll") return args["direction"]?.jsonPrimitive?.content ?: "down"
+    fun coord(key: String) = args[key]?.jsonPrimitive?.doubleOrNull ?: 0.0
+    val dx = coord("x2") - coord("x1")
+    val dy = coord("y2") - coord("y1")
+    // Express direction as content navigation, like scroll.
+    return if (abs(dx) > abs(dy)) {
+        if (dx < 0) "right" else "left"
+    } else if (dy < 0) "down" else "up"
 }
