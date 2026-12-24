@@ -421,6 +421,12 @@ class Device(
         return "Scrolled $direction $maxSwipes times without finding \"$query\""
     }
 
+    suspend fun readEditor(offset: Int): String {
+        access?.checkAccess()
+        val expected = checkNotNull(currentTree?.packageName) { "No active app identified. Focus the editor first." }
+        return ShizukuShell.call { readEditor(displayId, expected, offset) }
+    }
+
     suspend fun typeText(rawText: String, clearFirst: Boolean, elementId: Int?, submit: Boolean): String {
         // A trailing newline would be typed as an extra line (e.g. in a chat box), never as "send".
         val text = rawText.trimEnd('\n', '\r')

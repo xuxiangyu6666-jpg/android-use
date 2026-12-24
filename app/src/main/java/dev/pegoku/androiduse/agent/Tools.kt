@@ -203,6 +203,11 @@ object Tools {
             Param("clear_first", "boolean", "Delete the field's existing content before typing."),
             Param("submit", "boolean", "Press Enter after typing, for search boxes only. Never use it to send a chat message; tap Send instead."),
         ))
+        add(tool(
+            "read_editor",
+            "Read the focused editor, including off-screen code or YAML. Foreground selects all and copies, replacing the clipboard and leaving text selected. Virtual display uses accessibility. Never use on passwords.",
+            Param("offset", "integer", "Start at 0. For longer text use the returned continuation offset."),
+        ))
         add(fillForm)
         add(tool(
             "scroll",

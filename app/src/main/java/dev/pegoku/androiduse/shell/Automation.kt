@@ -3,6 +3,10 @@ package dev.pegoku.androiduse.shell
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.app.UiAutomation
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Handler
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.HandlerThread
@@ -183,13 +187,78 @@ internal class Automation {
         return inject(displayId, down) && inject(displayId, up)
     }
 
-    fun setText(displayId: Int, text: String, append: Boolean): Boolean {
-        val focused = if (displayId == 0) automation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+    private fun focusedNode(displayId: Int): AccessibilityNodeInfo? =
+        if (displayId == 0) automation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             else windows(displayId).firstNotNullOfOrNull { window ->
                 if (window.type == AccessibilityWindowInfo.TYPE_APPLICATION)
                     window.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) else null
             }
-        if (focused == null) return false
+
+    private fun ctrl(code: Int) {
+        val time = SystemClock.uptimeMillis()
+        val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            val event = KeyEvent(time, SystemClock.uptimeMillis(), action, code, 0, meta).apply {
+                source = InputDevice.SOURCE_KEYBOARD
+            }
+            check(inject(0, event)) { "Editor shortcut unavailable" }
+        }
+    }
+
+    // A package context created from the system context can still report "android" to
+    // AppOps. Attribute clipboard calls to the actual Shizuku shell UID instead.
+    fun shellClipboard(context: Context): ClipboardManager {
+        val shell = object : ContextWrapper(context) {
+            override fun getOpPackageName() = "com.android.shell"
+            override fun getPackageName() = "com.android.shell"
+        }
+        return ClipboardManager::class.java.getDeclaredConstructor(Context::class.java, Handler::class.java)
+            .newInstance(shell, Handler(Looper.getMainLooper()))
+    }
+
+    fun readEditor(displayId: Int, expected: String, offset: Int, context: Context?): String {
+        val focused = focusedNode(displayId)
+        check(focused?.isPassword != true) { "Cannot read a password field" }
+        if (displayId != 0) {
+            check(focused != null && focused.isEditable && focused.packageName?.toString() == expected) {
+                "Focus an accessible editor on the virtual display. The shared clipboard is unavailable there."
+            }
+            return EditorText.page(if (focused.isShowingHintText) "" else focused.text ?: "", offset)
+        }
+        fun checkApp() {
+            check(automation.rootInActiveWindow?.packageName?.toString() == expected) { "Active app changed" }
+        }
+        checkApp()
+        val manager = shellClipboard(checkNotNull(context) { "Clipboard unavailable" })
+        // The shell process has SET_CLIP_SOURCE. Verify origin before reading any clipboard data.
+        val source = ClipboardManager::class.java.getMethod("getPrimaryClipSource")
+        ctrl(KeyEvent.KEYCODE_A)
+        SystemClock.sleep(100)
+        checkApp()
+        val previous = manager.primaryClipDescription?.timestamp ?: 0L
+        val started = System.currentTimeMillis()
+        ctrl(KeyEvent.KEYCODE_C)
+        repeat(24) {
+            SystemClock.sleep(50)
+            val stamp = manager.primaryClipDescription?.timestamp ?: return@repeat
+            if (stamp <= previous || stamp < started) return@repeat
+            checkApp()
+            check(EditorText.fresh(previous, started, stamp, expected, source.invoke(manager) as? String)) {
+                "Copy came from another app"
+            }
+            val clip = manager.primaryClip ?: return@repeat
+            check(clip.description.timestamp == stamp && clip.itemCount == 1 &&
+                clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") != true) {
+                "Clipboard changed or contains sensitive data"
+            }
+            val text = checkNotNull(clip.getItemAt(0).text) { "No plain text copied" }
+            return EditorText.page(text, offset)
+        }
+        error("No fresh copy. Focus the editor or ask the owner for the text. Do not retry by scrolling.")
+    }
+
+    fun setText(displayId: Int, text: String, append: Boolean): Boolean {
+        val focused = focusedNode(displayId) ?: return false
         if (!focused.isEditable) return false
         // A field showing only its hint reports the hint as text; don't append to that.
         val existing = focused.text?.toString().orEmpty().takeUnless { focused.isShowingHintText }.orEmpty()

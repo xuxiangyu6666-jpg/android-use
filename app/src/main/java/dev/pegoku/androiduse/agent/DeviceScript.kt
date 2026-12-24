@@ -59,6 +59,10 @@ internal class DeviceScript(private val device: Device) {
                 check(output.isNotBlank()) { "No accessible content" }
                 return "0\n${output.trimEnd().take(80_000)}"
             }
+            "read-editor" -> {
+                require(a.size <= 1) { HELP }
+                return "0\n" + device.readEditor(a.firstOrNull()?.toInt() ?: 0)
+            }
             "wait" -> {
                 val condition = a.firstOrNull() ?: error(HELP)
                 size(if (condition == "stable") 2 else 3)
@@ -85,7 +89,7 @@ internal class DeviceScript(private val device: Device) {
     }
 
     companion object {
-        const val HELP = "au ui | package | launch APP | tap X Y | hold X Y | tap-text EXACT_LABEL | " +
+        const val HELP = "au ui | package | read-editor [OFFSET] | launch APP | tap X Y | hold X Y | tap-text EXACT_LABEL | " +
             "type TEXT | key NAME | swipe X1 Y1 X2 Y2 MS | wait text|gone|package TARGET SEC | " +
             "wait stable SEC | wait region_changed X,Y,W,H SEC"
     }

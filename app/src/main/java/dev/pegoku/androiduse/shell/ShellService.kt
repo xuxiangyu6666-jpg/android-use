@@ -108,6 +108,16 @@ class ShellService @JvmOverloads constructor(private val context: Context? = nul
 
     override fun key(displayId: Int, keyCode: Int): Boolean = valid(displayId) && guarded { key(displayId, keyCode) }
 
+    override fun readEditor(displayId: Int, expectedPackage: String, offset: Int): String {
+        check(valid(displayId) && expectedPackage.isNotBlank() && offset >= 0)
+        val token = Binder.clearCallingIdentity()
+        try {
+            return checkNotNull(automation).readEditor(displayId, expectedPackage, offset, context)
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
     override fun setText(displayId: Int, text: String, append: Boolean): Boolean = valid(displayId) && guarded { setText(displayId, text, append) }
 
     private inline fun guarded(block: Automation.() -> Boolean): Boolean =

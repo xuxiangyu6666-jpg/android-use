@@ -34,4 +34,5 @@ interface IShellService {
     String script(String command, long timeoutMs, IScriptHost host) = 10;
     int createDesktop(in Surface surface, int width, int height, int density, boolean allowLocked) = 11;
     void releaseDesktop() = 12;
+    String readEditor(int displayId, String expectedPackage, int offset) = 13;
 }

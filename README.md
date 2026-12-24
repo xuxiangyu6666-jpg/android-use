@@ -282,6 +282,15 @@ run locally and accept positive durations up to 120 seconds per action.
 
 UI actions, screenshots and accessibility reads use the display selected at task start.
 
+For code and long text, focus the editor and use `read_editor(offset=0)`. On the phone,
+this selects all and copies, replacing the shared clipboard and leaving the text selected.
+The tool checks the copy timestamp and source app before returning text. It rejects
+password fields and clips marked sensitive. On the virtual desktop it reads only the
+focused accessible field, so editors that hide their contents may be unreadable there.
+Each page includes a continuation offset when needed. The direct tool logs only the
+result header. Approved scripts can use `au read-editor [OFFSET]` and pipe the result
+through `grep` or `sed`. Script output is subject to normal shell logging and truncation.
+
 Only the latest screenshot is sent in full, which keeps long tasks cheap. Text is set directly on
 the focused field through accessibility. If that fails, the agent falls back to `input text` or a
 clipboard paste.

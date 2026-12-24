@@ -38,7 +38,7 @@ object ShizukuShell {
             .daemon(false)
             .processNameSuffix("shell")
             .debuggable(BuildConfig.DEBUG)
-            .version(BuildConfig.VERSION_CODE * 31 + 2) // Include the service protocol revision.
+            .version(BuildConfig.VERSION_CODE * 31 + 3) // Include the service protocol revision.
     }
 
     private val connection = object : ServiceConnection {
