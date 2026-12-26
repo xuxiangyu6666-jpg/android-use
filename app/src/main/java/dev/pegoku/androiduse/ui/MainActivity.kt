@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
                         listening = speech.listening,
                         partialSpeech = speech.partial,
                         onMic = { speech.toggle { ChatEngine.send(this, it, null) } },
-                        onCopy = { text -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Android Use", text)) },
+                        onCopy = { text -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("安卓助手", text)) },
                         onSpeak = speaker::speak,
                     )
                 }
@@ -284,7 +284,7 @@ private fun ChatScreen(
                     Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Outlined.Menu, "Chats") }
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Outlined.Menu, "对话列表") }
                     Column(Modifier.weight(1f).padding(start = 4.dp)) {
                         // The mark ripples for as long as the agent has its finger on the phone.
                         Wordmark(active = run.running)
@@ -295,7 +295,7 @@ private fun ChatScreen(
                             modifier = Modifier.padding(start = 30.dp),
                         )
                     }
-                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = ChatEngine::newChat, enabled = messages.isNotEmpty() && !run.running) { Icon(Icons.Outlined.Edit, "New chat") }
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = ChatEngine::newChat, enabled = messages.isNotEmpty() && !run.running) { Icon(Icons.Outlined.Edit, "新对话") }
                     Avatar(tokens, onClick = onOpenSettings)
                 }
             },
@@ -337,7 +337,7 @@ private fun ChatScreen(
                         onToggleScreen = {},
                         onSend = ::send,
                         onMic = onMic,
-                        placeholder = if (ready) "Ask, or say what to do" else "Finish setup first",
+                        placeholder = if (ready) "提问，或告诉我你想做什么" else "请先完成设置",
                         attachments = attachments,
                     )
                 }
@@ -370,7 +370,7 @@ private fun StepLog(run: RunState) {
                             Spacer(Modifier.width(8.dp))
                         }
                         Eyebrow(
-                            (if (run.running) run.phase.ifBlank { "Starting" } else run.phase) + " · " + (if (run.steps == 1) "1 step" else "${run.steps} steps"),
+                            (if (run.running) run.phase.ifBlank { "准备中" } else run.phase) + " · ${run.steps} 步",
                             color = when {
                                 run.running -> colors.tertiary
                                 run.result?.success == true -> colors.success
@@ -395,16 +395,16 @@ private fun Greeting(tokens: CodexTokens?, onSuggestion: (String) -> Unit) {
     // Sits just above the composer, within thumb reach, and scrolls when the keyboard leaves little room.
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp)) {
-            Text(if (name != null) "Hi $name." else "Hi.", style = MaterialTheme.typography.displaySmall, color = colors.onSurfaceVariant)
-            Text("What should I do\non your phone?", style = MaterialTheme.typography.displaySmall, color = colors.onSurface)
+            Text(if (name != null) "你好，$name！" else "你好！", style = MaterialTheme.typography.displaySmall, color = colors.onSurfaceVariant)
+            Text("想让我帮你做什么？", style = MaterialTheme.typography.displaySmall, color = colors.onSurface)
             Spacer(Modifier.height(28.dp))
-            Starter(Icons.Outlined.Timer, "Set a timer for 10 minutes", onSuggestion)
+            Starter(Icons.Outlined.Timer, "设置一个 10 分钟的计时器", onSuggestion)
             HorizontalDivider(color = colors.hairline)
-            Starter(Icons.Outlined.DoNotDisturbOn, "Turn on do not disturb", onSuggestion)
+            Starter(Icons.Outlined.DoNotDisturbOn, "打开勿扰模式", onSuggestion)
             HorizontalDivider(color = colors.hairline)
-            Starter(Icons.Outlined.Sms, "Text Anna I'm running late", onSuggestion)
+            Starter(Icons.Outlined.Sms, "打开哔哩哔哩", onSuggestion)
             HorizontalDivider(color = colors.hairline)
-            Starter(Icons.Outlined.WbSunny, "What's the weather today?", onSuggestion)
+            Starter(Icons.Outlined.WbSunny, "今天天气怎么样？", onSuggestion)
         }
     }
 }
@@ -441,7 +441,7 @@ private fun Drawer(
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Wordmark(Modifier.weight(1f))
-            IconButton(shapes = IconButtonDefaults.shapes(), onClick = onClose) { Icon(Icons.Outlined.Close, "Close") }
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = onClose) { Icon(Icons.Outlined.Close, "关闭") }
         }
         Surface(
             onClick = onNewChat,
@@ -452,14 +452,14 @@ private fun Drawer(
             Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Edit, null, tint = colors.onPrimary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
-                Text("New chat", style = MaterialTheme.typography.titleSmall, color = colors.onPrimary)
+                Text("新对话", style = MaterialTheme.typography.titleSmall, color = colors.onPrimary)
             }
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             if (chats.isEmpty()) {
                 item {
                     Text(
-                        "Chats you start are kept here, so you can pick one up later.",
+                        "发起对话后，可以在这里查看记录、继续聊天。",
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     )
@@ -481,21 +481,21 @@ private fun Drawer(
             Avatar(tokens, onClick = onSettings)
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
-                Text(tokens?.email ?: "Not signed in", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tokens?.email ?: "尚未登录", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    tokens?.plan?.let { "${it.replaceFirstChar(Char::uppercase)} plan" } ?: "Settings",
+                    tokens?.plan?.let { "${it.replaceFirstChar(Char::uppercase)} 套餐" } ?: "设置",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                 )
             }
-            Icon(Icons.Outlined.Settings, "Settings", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.Settings, "设置", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
     }
 }
 
 private fun dayOf(time: Long): String = when {
-    DateUtils.isToday(time) -> "Today"
-    DateUtils.isToday(time + DateUtils.DAY_IN_MILLIS) -> "Yesterday"
-    else -> "Earlier"
+    DateUtils.isToday(time) -> "今天"
+    DateUtils.isToday(time + DateUtils.DAY_IN_MILLIS) -> "昨天"
+    else -> "更早"
 }
 
 /** A round initial from the signed-in email, as the account button. */

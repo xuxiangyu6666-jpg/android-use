@@ -38,7 +38,7 @@ object Approvals {
         synchronized(pending) { pending[request.id] = answer }
         _current.value = request
         val notifications = context.getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Approval requests", NotificationManager.IMPORTANCE_HIGH))
+        notifications.createNotificationChannel(NotificationChannel(CHANNEL, "操作确认", NotificationManager.IMPORTANCE_HIGH))
         notifications.notify(request.id, notification(context, request))
         return try {
             withTimeoutOrNull(TIMEOUT_MS) { answer.await() } ?: false
@@ -66,8 +66,8 @@ object Approvals {
             .setContentText(request.detail)
             .setStyle(Notification.BigTextStyle().bigText(request.detail))
             .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(Notification.Action.Builder(null, "Approve", action(true)).build())
-            .addAction(Notification.Action.Builder(null, "Deny", action(false)).build())
+            .addAction(Notification.Action.Builder(null, "允许", action(true)).build())
+            .addAction(Notification.Action.Builder(null, "拒绝", action(false)).build())
             .setOngoing(true)
             .build()
     }

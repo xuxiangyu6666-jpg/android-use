@@ -87,7 +87,7 @@ fun Wordmark(modifier: Modifier = Modifier, active: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         TouchMark(size = 22.dp, active = active)
         Spacer(Modifier.width(8.dp))
-        Text("Android Use", style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp), color = MaterialTheme.colorScheme.onSurface)
+        Text("安卓助手", style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp), color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

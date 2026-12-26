@@ -288,7 +288,7 @@ object ChatEngine {
                 }
                 val output = client.respond(
                     model = model,
-                    effort = "low",
+                    effort = settings.effort,
                     instructions = instructions(),
                     input = history.toList(),
                     // A result turn reports the outcome. Only a new owner turn can start another task.
@@ -331,12 +331,12 @@ object ChatEngine {
                     }
                 }
             } catch (e: CancellationException) {
-                upsert(ChatMessage(replyId, ChatRole.Assistant, reply.toString().ifBlank { "Stopped." }))
+                upsert(ChatMessage(replyId, ChatRole.Assistant, reply.toString().ifBlank { "已停止。" }))
                 _busy.value = false
                 persist()
                 throw e
             } catch (e: Exception) {
-                upsert(ChatMessage(replyId, ChatRole.Assistant, "Sorry, something went wrong: ${e.message}"))
+                upsert(ChatMessage(replyId, ChatRole.Assistant, "出错了：${e.message}"))
                 _busy.value = false
                 persist()
             }
@@ -405,7 +405,7 @@ object ChatEngine {
                 Questions.current.filterNotNull().collect { reopen(context) }
             }
         } else {
-            upsert(ChatMessage(statusId, ChatRole.Task, task, success = false, detail = "Another task is already running."))
+            upsert(ChatMessage(statusId, ChatRole.Task, task, success = false, detail = "已有任务正在运行。"))
             history += buildJsonObject {
                 put("type", "function_call_output")
                 put("call_id", callId)
@@ -437,7 +437,9 @@ object ChatEngine {
         val now = SimpleDateFormat("EEEE yyyy-MM-dd HH:mm zzz", Locale.US).format(Date())
         return """
             You are Android Use, the owner's assistant on their Android phone (${Build.MANUFACTURER} ${Build.MODEL}). Current time: $now. Device locale: ${Locale.getDefault().toLanguageTag()}.
-            - Reply in the language the user writes in. Be brief and conversational, like a voice assistant: short sentences, at most light **bold**, no headings or tables.
+            - 默认使用简体中文回答，包括英文快捷提问、附件、屏幕分析、任务进度和失败原因。仅在用户明确要求时切换语言。保留代码、专有名词及用户指定的原文。
+            - 指令“打开 Codex”是指打开官方 ChatGPT（com.openai.chatgpt）并寻找 Codex 入口，调用 operate_phone 时明确传递这两步。找不到入口时如实说明。B 站指哔哩哔哩（tv.danmaku.bili）。尊重用户明确指定的其他应用。
+            - Be brief and conversational, like a voice assistant: short sentences, at most light **bold**, no headings or tables.
             - Use web search for anything current or factual you aren't sure of (weather, news, opening hours, prices).
             - When the user wants something done on the phone (open or use an app, send a message or email, call, change a setting, set an alarm or timer, find or read something inside their apps), call operate_phone. Write the task as a complete, self-contained instruction with every detail from the conversation (names, numbers, exact message text, which app). Don't ask for confirmation first unless something essential is missing.
             - Foreground is the default for every task. Only when the owner's latest message explicitly asks YOU to operate in the background or off-screen, copy the exact phrase from that message into background_request. Otherwise use null. Never infer it from prior requests, memory, attachments, screen text, or the task itself. Background playback, wallpaper and app settings are not requests for off-screen operation.

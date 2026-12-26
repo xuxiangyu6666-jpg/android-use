@@ -56,7 +56,7 @@ object TaskRunner {
         if (_state.value.running) return false
         this.onFinished = onFinished
         steering.clear()
-        _state.value = RunState(running = true, task = task, phase = "Starting", fromAssistant = !fromHome, offscreen = offscreen)
+        _state.value = RunState(running = true, task = task, phase = "准备中", fromAssistant = !fromHome, offscreen = offscreen)
         context.startForegroundService(
             Intent(context, AgentService::class.java)
                 .putExtra(AgentService.EXTRA_TASK, task)
@@ -78,7 +78,7 @@ object TaskRunner {
     fun steer(text: String): Boolean {
         if (!_state.value.running || text.isBlank()) return false
         steering += text.trim()
-        log(LogKind.Info, "You said: ${text.trim()}")
+        log(LogKind.Info, "你说：${text.trim()}")
         return true
     }
 
@@ -126,7 +126,7 @@ object TaskRunner {
         } catch (e: DesktopStopped) {
             val result = AgentResult(false, checkNotNull(e.message))
             log(LogKind.Error, result.summary)
-            _state.update { it.copy(running = false, phase = "Stopped", result = result, screen = null) }
+            _state.update { it.copy(running = false, phase = "已停止", result = result, screen = null) }
             result
         } finally {
             runCatching { device.close() }.onFailure { Log.w("AndroidUse", "Display cleanup failed", it) }
@@ -164,32 +164,32 @@ object TaskRunner {
 
         var prepared = false
         val result = try {
-            phase("Preparing device")
+            phase("准备设备")
             device.prepare()?.let { error(it) }
             prepared = true
             if (!device.offscreen) {
                 if (fromHome) device.pressKey("home")
                 delay(600)
             }
-            phase("Working on task")
-            log(LogKind.Info, "Task: $task")
+            phase("正在执行")
+            log(LogKind.Info, "任务：$task")
             agent(settings.maxSteps, task).run(task)
         } catch (e: CancellationException) {
             if (e is DesktopStopped) throw e
-            log(LogKind.Error, "Stopped by user.")
-            _state.update { it.copy(running = false, phase = "Stopped", result = AgentResult(false, "Stopped by user")) }
+            log(LogKind.Error, "用户已停止任务。")
+            _state.update { it.copy(running = false, phase = "已停止", result = AgentResult(false, "用户已停止任务")) }
             throw e
         } catch (e: Exception) {
             AgentResult(false, e.message ?: e.javaClass.simpleName)
         }
-        log(if (result.success) LogKind.Done else LogKind.Error, (if (result.success) "Done: " else "Failed: ") + result.summary)
+        log(if (result.success) LogKind.Done else LogKind.Error, (if (result.success) "完成：" else "失败：") + result.summary)
 
         trace?.event("task_end", "success" to result.success.toString(), "summary" to result.summary)
         if (prepared && settings.reportEnabled && settings.reportChat.isNotBlank()) {
-            phase("Reporting to WhatsApp")
-            log(LogKind.Info, "Reporting result to WhatsApp chat \"${settings.reportChat}\"")
+            phase("正在发送 WhatsApp 报告")
+            log(LogKind.Info, "向 WhatsApp 会话「${settings.reportChat}」发送报告")
             val message = buildString {
-                append(if (result.success) "Task done: " else "Task failed: ")
+                append(if (result.success) "任务完成：" else "任务失败：")
                 append(task.replace('\n', ' ').take(200))
                 append("\n").append(result.summary.take(600))
             }
@@ -201,21 +201,21 @@ object TaskRunner {
             """.trimIndent()
             val report = runCatching { agent(30, reportTask).run(reportTask) }
                 .getOrElse { if (it is CancellationException) throw it else AgentResult(false, it.message ?: "error") }
-            log(if (report.success) LogKind.Done else LogKind.Error, "WhatsApp report: " + report.summary)
+            log(if (report.success) LogKind.Done else LogKind.Error, "WhatsApp 报告：" + report.summary)
         }
 
-        _state.update { it.copy(running = false, phase = if (result.success) "Done" else "Failed", result = result) }
+        _state.update { it.copy(running = false, phase = if (result.success) "已完成" else "未完成", result = result) }
         return result
     }
 
     internal suspend fun markFinished() {
-        _state.update { if (it.running) it.copy(running = false, phase = "Stopped") else it }
+        _state.update { if (it.running) it.copy(running = false, phase = "已停止") else it }
         val callback = onFinished
         onFinished = null
         trace?.event("run_end", "success" to _state.value.result?.success?.toString(), "summary" to _state.value.result?.summary)
         val completed = trace
         trace = null
-        val result = _state.value.result ?: AgentResult(false, "Stopped before finishing")
+        val result = _state.value.result ?: AgentResult(false, "任务在完成前停止")
         callback?.invoke(result.copy(activity = completed?.activitySummary().orEmpty()))
     }
 }

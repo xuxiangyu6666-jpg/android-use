@@ -34,29 +34,29 @@ object LiveNotification {
         stopIntent: PendingIntent,
     ): Notification {
         val status = when {
-            question != null -> "Question: ${question.question}"
-            TaskRunner.paused.value -> "Paused while you're in the assistant"
-            approval != null -> "Waiting for your approval: ${approval.detail.substringBefore('\n')}"
+            question != null -> "问题：${question.question}"
+            TaskRunner.paused.value -> "助手已打开，任务暂停"
+            approval != null -> "等待确认：${approval.detail.substringBefore('\n')}"
             state.lastAction != null -> describe(state.lastAction)
-            else -> state.phase.ifBlank { "Starting…" }
+            else -> state.phase.ifBlank { "准备中…" }
         }
         // The pill: step and how much of the tightest Codex limit is left, e.g. "S4 · 99%".
         val left = usage?.tightest?.leftPercent
         val chip = when {
-            question != null -> "Reply"
-            approval != null -> "Approve"
+            question != null -> "回答"
+            approval != null -> "确认"
             left != null -> "S${state.steps} · $left%"
-            state.steps > 0 -> "Step ${state.steps}"
-            else -> "Starting"
+            state.steps > 0 -> "第 ${state.steps} 步"
+            else -> "准备中"
         }
         // Header line next to the app name: kept short so it isn't cut off; the step is in the pill.
         val details = usage?.shortSummary?.takeIf { it.isNotBlank() }
-            ?: "Step ${state.steps}".takeIf { state.steps > 0 }
+            ?: "第 ${state.steps} 步".takeIf { state.steps > 0 }
             ?: state.phase
 
         val builder = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(state.task?.let { clip(it, 80) } ?: "Android Use is working")
+            .setContentTitle(state.task?.let { clip(it, 80) } ?: "安卓助手正在执行任务")
             .setContentText(status)
             .setSubText(details.ifBlank { null })
             .setOngoing(true)
@@ -71,7 +71,7 @@ object LiveNotification {
                 },
             )
             .addAction(steerAction(context, question))
-            .addAction(Notification.Action.Builder(null, "Stop", stopIntent).build())
+            .addAction(Notification.Action.Builder(null, "停止", stopIntent).build())
         state.screen?.let { builder.setLargeIcon(Icon.createWithBitmap(thumbnail(it))) }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
@@ -96,7 +96,7 @@ object LiveNotification {
      */
     private fun steerAction(context: Context, question: QuestionRequest?): Notification.Action =
         Notification.Action.Builder(
-            null, if (question != null) "Answer" else "Steer",
+            null, if (question != null) "回答" else "调整",
             PendingIntent.getBroadcast(
                 context, 3,
                 Intent(context, Receiver::class.java).setAction(ACTION_STEER),
@@ -104,7 +104,7 @@ object LiveNotification {
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ),
         ).addRemoteInput(
-            RemoteInput.Builder(KEY_STEER).setLabel(if (question != null) "Your answer" else "Tell the agent what to do differently").build(),
+            RemoteInput.Builder(KEY_STEER).setLabel(if (question != null) "输入回答" else "告诉助手要调整的地方").build(),
         ).build()
 
     class Receiver : BroadcastReceiver() {
@@ -123,25 +123,25 @@ object LiveNotification {
         val name = action.substringBefore(' ')
         fun arg(key: String) = Regex("""$key="([^"]*)""").find(action)?.groupValues?.get(1)
         return when (name) {
-            "launch_app" -> "Opening ${arg("app") ?: "an app"}"
-            "open_uri" -> "Opening ${arg("uri")?.substringAfter("://")?.substringBefore('/') ?: "a link"}"
-            "open_settings" -> "Opening ${arg("page")?.replace('_', ' ') ?: ""} settings"
-            "tap" -> if ("long_press=true" in action) "Long-pressing" else "Tapping"
-            "type_text" -> arg("text")?.let { "Typing “${clip(it, 40)}”" } ?: "Typing"
-            "fill_form" -> "Filling in a form"
-            "scroll" -> "Scrolling"
-            "scroll_to" -> "Looking for “${arg("text") ?: ""}”"
-            "swipe" -> "Swiping"
-            "press_key" -> "Pressing ${arg("key") ?: "a key"}"
-            "compose_sms" -> "Writing a text to ${arg("number") ?: "someone"}"
-            "compose_email" -> "Writing an email to ${arg("to") ?: "someone"}"
-            "shell_read" -> "Checking the device"
-            "shell" -> "Running a command"
-            "wait" -> "Waiting for the screen"
-            "save_note" -> "Noting what it found"
-            "list_apps" -> "Looking through apps"
+            "launch_app" -> "正在打开 ${arg("app") ?: "应用"}"
+            "open_uri" -> "正在打开 ${arg("uri")?.substringAfter("://")?.substringBefore('/') ?: "链接"}"
+            "open_settings" -> "正在打开 ${arg("page")?.replace('_', ' ') ?: ""} 设置"
+            "tap" -> if ("long_press=true" in action) "正在长按" else "正在点击"
+            "type_text" -> arg("text")?.let { "正在输入“${clip(it, 40)}”" } ?: "正在输入"
+            "fill_form" -> "正在填写表单"
+            "scroll" -> "正在滚动"
+            "scroll_to" -> "正在查找“${arg("text") ?: ""}”"
+            "swipe" -> "正在滑动"
+            "press_key" -> "正在按下 ${arg("key") ?: "按键"}"
+            "compose_sms" -> "正在编辑短信，收件人：${arg("number") ?: "未指定"}"
+            "compose_email" -> "正在编辑邮件，收件人：${arg("to") ?: "未指定"}"
+            "shell_read" -> "正在检查设备"
+            "shell" -> "正在执行命令"
+            "wait" -> "等待屏幕变化"
+            "save_note" -> "正在记录结果"
+            "list_apps" -> "正在查找应用"
             "batch" -> describeBatch(action)
-            "finish" -> "Wrapping up"
+            "finish" -> "正在整理结果"
             else -> clip(action, 60)
         }
     }
@@ -151,16 +151,16 @@ object LiveNotification {
         val steps = Regex(""""action":"(\w+)"(?:[^}]*?"text":"([^"]*)")?""").findAll(action).map { m ->
             val text = m.groupValues[2]
             when (m.groupValues[1]) {
-                "tap" -> "Tapping"
-                "long_press" -> "Long-pressing"
-                "type_text" -> if (text.isNotEmpty()) "Typing \u201c${clip(text, 24)}\u201d" else "Typing"
-                "press_key" -> "Pressing a key"
-                "scroll", "scroll_to" -> "Scrolling"
-                "launch_app" -> if (text.isNotEmpty()) "Opening $text" else "Opening an app"
+                "tap" -> "点击"
+                "long_press" -> "长按"
+                "type_text" -> if (text.isNotEmpty()) "输入“${clip(text, 24)}”" else "输入"
+                "press_key" -> "按键"
+                "scroll", "scroll_to" -> "滚动"
+                "launch_app" -> if (text.isNotEmpty()) "打开 $text" else "打开应用"
                 else -> m.groupValues[1]
             }
         }.toList()
-        if (steps.isEmpty()) return "Doing several steps"
+        if (steps.isEmpty()) return "执行多个操作"
         return steps.take(3).joinToString(" → ") + if (steps.size > 3) " …" else ""
     }
 

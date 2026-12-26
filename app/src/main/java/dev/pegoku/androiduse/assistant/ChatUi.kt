@@ -124,7 +124,7 @@ import dev.pegoku.androiduse.ui.success
 
 /**
  * The messages of a chat, with the thinking mark while a reply is on its way and copy/read-aloud
- * under the last one. [onShowSteps] adds a "Steps" button to the newest task's card.
+ * under the last one. [onShowSteps] adds a "步骤" button to the newest task's card.
  */
 internal fun LazyListScope.chatItems(
     messages: List<ChatMessage>,
@@ -151,8 +151,8 @@ internal fun LazyListScope.chatItems(
             busy && !run.running && !(last?.role == ChatRole.Assistant && last.streaming && last.text.isNotEmpty()) -> Thinking()
             !busy && last?.role == ChatRole.Assistant -> Row(Modifier.offset(x = (-10).dp), verticalAlignment = Alignment.CenterVertically) {
                 val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onCopy(last.text) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.ContentCopy, "Copy", tint = muted, modifier = Modifier.size(18.dp)) }
-                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onSpeak(last.text) }, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Outlined.VolumeUp, "Read aloud", tint = muted, modifier = Modifier.size(18.dp)) }
+                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onCopy(last.text) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.ContentCopy, "复制", tint = muted, modifier = Modifier.size(18.dp)) }
+                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onSpeak(last.text) }, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Outlined.VolumeUp, "朗读", tint = muted, modifier = Modifier.size(18.dp)) }
             }
         }
     }
@@ -197,7 +197,7 @@ internal fun Thinking() {
         TouchMark(size = 22.dp, active = true)
         Spacer(Modifier.width(10.dp))
         Text(
-            "Thinking",
+            "正在思考",
             style = MaterialTheme.typography.bodyLarge.copy(
                 // A highlight that sweeps across the label; past its edges the text keeps the muted color.
                 brush = Brush.linearGradient(
@@ -216,7 +216,7 @@ internal fun UserMessage(message: ChatMessage) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         message.image?.let {
             Image(
-                it.asImageBitmap(), "Shared screen",
+                it.asImageBitmap(), "已分享屏幕",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.padding(bottom = 6.dp).size(width = 54.dp, height = 96.dp).clip(RoundedCornerShape(8.dp)),
             )
@@ -291,8 +291,8 @@ internal fun TaskRow(message: ChatMessage, latest: Boolean = false, onShowSteps:
                         Spacer(Modifier.width(8.dp))
                         Eyebrow(
                             buildString {
-                                append(when (message.success) { null -> "Working"; true -> "Done"; false -> "Couldn't finish" })
-                                if (steps != null) append(if (running) " · step $steps" else if (steps == 1) " · 1 step" else " · $steps steps")
+                                append(when (message.success) { null -> "执行中"; true -> "已完成"; false -> "未完成" })
+                                if (steps != null) append(if (running) " · 第 $steps 步" else if (steps == 1) " · 1 步" else " · $steps 步")
                             },
                             color = accent,
                         )
@@ -305,7 +305,7 @@ internal fun TaskRow(message: ChatMessage, latest: Boolean = false, onShowSteps:
                     if (live) {
                         // What the agent is doing right now.
                         Text(
-                            run.lastAction?.let(LiveNotification::describe) ?: run.phase.ifBlank { "Starting" },
+                            run.lastAction?.let(LiveNotification::describe) ?: run.phase.ifBlank { "准备中" },
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         LinearWavyProgressIndicator(
@@ -316,7 +316,7 @@ internal fun TaskRow(message: ChatMessage, latest: Boolean = false, onShowSteps:
                 }
                 if (screen != null) {
                     Image(
-                        screen.asImageBitmap(), if (running) "The phone's screen" else "Where the task left the phone",
+                        screen.asImageBitmap(), if (running) "当前手机画面" else "任务结束时的画面",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .width(52.dp)
@@ -331,11 +331,11 @@ internal fun TaskRow(message: ChatMessage, latest: Boolean = false, onShowSteps:
             }
             if (hasActions) {
                 Row(Modifier.padding(top = 2.dp).offset(x = (-10).dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (running) CardAction("Stop", Icons.Default.Stop, colors.error, onClick = ChatEngine::stop)
-                    if (showSteps != null) CardAction("Steps", Icons.Outlined.Timeline, colors.primary, onClick = showSteps)
+                    if (running) CardAction("停止", Icons.Default.Stop, colors.error, onClick = ChatEngine::stop)
+                    if (showSteps != null) CardAction("步骤", Icons.Outlined.Timeline, colors.primary, onClick = showSteps)
                     if (message.detail != null) {
                         CardAction(
-                            if (expanded) "Hide report" else "Report",
+                            if (expanded) "收起报告" else "查看报告",
                             if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                             colors.primary,
                         ) { expanded = !expanded }
@@ -369,12 +369,12 @@ internal fun FollowUps(messages: List<ChatMessage>, onSend: (String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (lastTask.success == false) {
-            Suggestion("Try again") { onSend("Try again.") }
-            Suggestion("What went wrong?") { onSend("What went wrong?") }
+            Suggestion("重试") { onSend("请重试刚才的任务。") }
+            Suggestion("哪里出了问题？") { onSend("哪里出了问题？") }
         } else {
-            Suggestion("What did you do?") { onSend("What exactly did you do?") }
+            Suggestion("做了什么？") { onSend("你刚才具体做了什么？") }
         }
-        Suggestion("New chat", onClick = ChatEngine::newChat)
+        Suggestion("新对话", onClick = ChatEngine::newChat)
     }
 }
 
@@ -399,7 +399,7 @@ internal fun QuestionCard(question: QuestionRequest, shape: Shape, onAnswer: (St
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TouchMark(size = 18.dp, color = colors.onTertiaryContainer, active = true)
                 Spacer(Modifier.width(8.dp))
-                Eyebrow("The task needs your answer", color = colors.onTertiaryContainer)
+                Eyebrow("任务需要你回答", color = colors.onTertiaryContainer)
             }
             Text(question.question, style = MaterialTheme.typography.bodyLarge, color = colors.onTertiaryContainer)
             if (question.options.isNotEmpty()) {
@@ -444,7 +444,7 @@ internal fun RecentChatRow(chat: SavedChat, selected: Boolean = false, onOpen: (
             )
         }
         IconButton(shapes = IconButtonDefaults.shapes(), onClick = onDelete) {
-            Icon(Icons.Outlined.Delete, "Delete chat", tint = colors.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.Delete, "删除对话", tint = colors.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -465,7 +465,7 @@ internal fun InputBar(
     onSend: (String) -> Unit,
     onMic: () -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "Ask Android Use",
+    placeholder: String = "向安卓助手提问",
     /** Files picked for the next message; the caller takes them in [onSend]. Null hides the attach button. */
     attachments: PendingAttachments? = null,
 ) {
@@ -512,7 +512,7 @@ internal fun InputBar(
                         Box(Modifier.clickable { attachments.remove(attachment) }) {
                             AttachmentChip(attachment, height = 56.dp)
                             Icon(
-                                Icons.Default.Close, "Remove ${attachment.name}", tint = Color.White,
+                                Icons.Default.Close, "移除 ${attachment.name}", tint = Color.White,
                                 modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(16.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape),
                             )
                         }
@@ -522,23 +522,23 @@ internal fun InputBar(
             }
             Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (canAttach) {
-                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = { picker.launch(arrayOf("*/*")) }) { Icon(Icons.Outlined.AttachFile, "Attach files", tint = colors.onSurfaceVariant) }
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = { picker.launch(arrayOf("*/*")) }) { Icon(Icons.Outlined.AttachFile, "添加附件", tint = colors.onSurfaceVariant) }
                 }
                 if (screen != null) {
                     // Attached screen: thumbnail with a tap-to-remove affordance.
                     Box(Modifier.padding(start = 8.dp).clickable(onClick = onToggleScreen)) {
                         Image(
-                            screen.thumbnail.asImageBitmap(), "Attached screen",
+                            screen.thumbnail.asImageBitmap(), "已附上屏幕",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(width = 28.dp, height = 48.dp).clip(RoundedCornerShape(6.dp)),
                         )
                         Icon(
-                            Icons.Default.Close, "Remove screen", tint = Color.White,
+                            Icons.Default.Close, "移除屏幕截图", tint = Color.White,
                             modifier = Modifier.align(Alignment.TopEnd).size(14.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape),
                         )
                     }
                 } else if (canShare) {
-                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onToggleScreen) { Icon(Icons.Outlined.AddAPhoto, "Attach screen", tint = colors.onSurfaceVariant) }
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onToggleScreen) { Icon(Icons.Outlined.AddAPhoto, "附上屏幕", tint = colors.onSurfaceVariant) }
                 } else if (!canAttach) {
                     Spacer(Modifier.width(8.dp))
                 }
@@ -548,13 +548,13 @@ internal fun InputBar(
                     placeholder = {
                         Text(
                             when {
-                                listening -> "Listening…"
-                                blocked -> "Working…"
-                                answering -> "Type your answer"
-                                steering -> "Tell the agent what to change"
-                                screen != null -> "Ask about this screen"
-                                attached -> "Ask about ${if (attachments!!.items.size == 1) "this file" else "these files"}"
-                                afterTask -> "Follow up or give feedback"
+                                listening -> "正在听…"
+                                blocked -> "执行中…"
+                                answering -> "输入你的回答"
+                                steering -> "告诉助手要调整的地方"
+                                screen != null -> "询问屏幕内容"
+                                attached -> "询问${if (attachments!!.items.size == 1) "此文件" else "这些文件"}的内容"
+                                afterTask -> "追问或提供反馈"
                                 else -> placeholder
                             },
                             style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -582,7 +582,7 @@ internal fun InputBar(
                 )
                 if ((text.isNotBlank() || attached) && !listening) {
                     FilledIconButton(onClick = ::submit, shapes = IconButtonDefaults.shapes(), enabled = !blocked) {
-                        Icon(Icons.Default.ArrowUpward, "Send", modifier = Modifier.size(22.dp))
+                        Icon(Icons.Default.ArrowUpward, "发送", modifier = Modifier.size(22.dp))
                     }
                 } else {
                     FilledIconButton(
@@ -593,7 +593,7 @@ internal fun InputBar(
                             contentColor = if (listening) colors.onTertiary else colors.onSurfaceVariant,
                         ),
                     ) {
-                        Icon(Icons.Default.Mic, if (listening) "Stop listening" else "Speak", modifier = Modifier.size(22.dp))
+                        Icon(Icons.Default.Mic, if (listening) "停止听写" else "语音输入", modifier = Modifier.size(22.dp))
                     }
                 }
                 Spacer(Modifier.width(4.dp))

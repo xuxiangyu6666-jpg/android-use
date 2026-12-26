@@ -175,7 +175,7 @@ class PendingAttachments(private val context: Context, private val scope: Corout
             scope.launch {
                 runCatching { withContext(Dispatchers.IO) { Attachments.load(context, uri) } }
                     .onSuccess { items += it }
-                    .onFailure { android.widget.Toast.makeText(context, "Couldn't attach that file: ${it.message}", android.widget.Toast.LENGTH_SHORT).show() }
+                    .onFailure { android.widget.Toast.makeText(context, "无法添加此文件：${it.message}", android.widget.Toast.LENGTH_SHORT).show() }
                 loading--
             }
         }

@@ -44,7 +44,7 @@ object Questions {
         synchronized(pending) { pending[request.id] = answer }
         _current.value = request
         val notifications = context.getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Questions from tasks", NotificationManager.IMPORTANCE_HIGH))
+        notifications.createNotificationChannel(NotificationChannel(CHANNEL, "任务提问", NotificationManager.IMPORTANCE_HIGH))
         notifications.notify(request.id, notification(context, request))
         return try {
             withTimeoutOrNull(TIMEOUT_MS) { answer.await() }
@@ -62,17 +62,17 @@ object Questions {
 
     private fun notification(context: Context, request: QuestionRequest): Notification {
         val reply = Notification.Action.Builder(
-            null, "Reply",
+            null, "回复",
             PendingIntent.getBroadcast(
                 context, request.id,
                 Intent(context, Receiver::class.java).setAction(ACTION).putExtra(EXTRA_ID, request.id),
                 // Mutable so the system can attach the typed reply.
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ),
-        ).addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Your answer").build()).build()
+        ).addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("输入回答").build()).build()
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Android Use has a question")
+            .setContentTitle("安卓助手需要你回答")
             .setContentText(request.question)
             .setStyle(Notification.BigTextStyle().bigText(request.question))
             .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))

@@ -17,7 +17,7 @@ class Settings(context: Context) {
         set(value) = prefs.edit().putString("fast_model", value.trim()).apply()
 
     var effort: String
-        get() = prefs.getString("effort", "low") ?: "low"
+        get() = prefs.getString("effort", "medium") ?: "medium"
         set(value) = prefs.edit().putString("effort", value).apply()
 
     var speechLanguage: SpeechLanguage
@@ -25,12 +25,12 @@ class Settings(context: Context) {
         set(value) = prefs.edit().putString("speech_language", value.tag).apply()
 
     var maxSteps: Int
-        get() = prefs.getInt("max_steps", 60)
+        get() = prefs.getInt("max_steps", 20)
         set(value) = prefs.edit().putInt("max_steps", value).apply()
 
     /** "auto": a reviewer model approves clear cases and asks you otherwise; "ask": you approve everything. */
     var approvalMode: String
-        get() = prefs.getString("approval_mode", "auto") ?: "auto"
+        get() = prefs.getString("approval_mode", "ask") ?: "ask"
         set(value) = prefs.edit().putString("approval_mode", value).apply()
 
     var reviewerModel: String
@@ -47,7 +47,7 @@ class Settings(context: Context) {
         set(value) = prefs.edit().putBoolean("allow_desktop_while_locked", value).apply()
 
     var reportEnabled: Boolean
-        get() = prefs.getBoolean("report_enabled", true)
+        get() = prefs.getBoolean("report_enabled", false)
         set(value) = prefs.edit().putBoolean("report_enabled", value).apply()
 
     /** power_button_long_press value before Android Use changed it, to restore it later. */
@@ -65,8 +65,8 @@ class Settings(context: Context) {
         set(value) = prefs.edit().putBoolean("wallpaper_colors", value).apply()
 
     companion object {
-        const val DEFAULT_MODEL = "gpt-6.1-sol"
-        const val DEFAULT_FAST_MODEL = "gpt-6.1-terra"
+        const val DEFAULT_MODEL = "gpt-6.3-astra"
+        const val DEFAULT_FAST_MODEL = ""
         const val DEFAULT_REVIEWER_MODEL = "codex-auto-review"
         val EFFORTS = listOf("low", "medium", "high")
     }

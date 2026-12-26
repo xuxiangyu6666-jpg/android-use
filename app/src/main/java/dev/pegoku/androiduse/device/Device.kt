@@ -507,8 +507,10 @@ class Device(
     }
 
     fun findApp(query: String): AppInfo? {
-        val apps = installedApps()
         val q = query.trim().lowercase()
+        if (q.isEmpty()) return null
+        val apps = installedApps()
+        preferredPackage(q)?.let { pkg -> return apps.firstOrNull { it.packageName == pkg } }
         return apps.firstOrNull { it.packageName.lowercase() == q }
             ?: apps.firstOrNull { it.label.lowercase() == q }
             ?: apps.firstOrNull { it.label.lowercase().startsWith(q) }
