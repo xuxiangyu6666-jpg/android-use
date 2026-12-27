@@ -1,7 +1,7 @@
 package dev.pegoku.androiduse.llm
 
-import dev.pegoku.androiduse.BuildConfig
 import dev.pegoku.androiduse.Http
+import dev.pegoku.androiduse.TaskUsage
 import dev.pegoku.androiduse.auth.CodexAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -51,9 +51,9 @@ class CodexClient(
             put("model", model)
             put("instructions", instructions)
             put("input", JsonArray(input))
-            put("tools", tools)
-            put("tool_choice", toolChoice)
-            put("parallel_tool_calls", parallelToolCalls)
+            if (tools.isNotEmpty()) put("tools", planTools(tools))
+            if (tools.isNotEmpty()) put("tool_choice", toolChoice)
+            if (tools.isNotEmpty()) put("parallel_tool_calls", parallelToolCalls)
             put("store", false)
             put("stream", true)
             putJsonObject("reasoning") {
@@ -71,7 +71,7 @@ class CodexClient(
                 if (attempt > 0 || refreshed) onTextDelta?.invoke(null)
                 return send(body, onTextDelta)
             } catch (_: UnauthorizedException) {
-                if (refreshed) throw CodexException("Codex rejected the credentials. Sign in again.")
+                if (refreshed) throw CodexException("授权失效，请重新登录。")
                 onEvent?.invoke("auth_refresh", "Refreshing expired credentials")
                 refreshed = true
                 CodexAuth.fresh(force = true)
@@ -96,38 +96,38 @@ class CodexClient(
         val request = Request.Builder()
             .url(ENDPOINT)
             .header("Authorization", "Bearer ${tokens.accessToken}")
-            .header("chatgpt-account-id", tokens.accountId)
-            .header("OpenAI-Beta", "responses=experimental")
-            .header("originator", "codex_cli_rs")
-            .header("session_id", sessionId)
             .header("Accept", "text/event-stream")
             .post(body.toRequestBody("application/json".toMediaType()))
             .build()
+        val usage = kotlin.coroutines.coroutineContext[TaskUsage]
+        usage?.let {
+            it.requests++
+            if ("data:image/jpeg;base64," in body) it.sent++
+        }
         val call = Http.client.newCall(request)
         return coroutineScope {
             val canceller = launch {
                 try { awaitCancellation() } finally { call.cancel() }
             }
             try {
-                withContext(Dispatchers.IO) { readStream(call.execute(), onTextDelta) }
+                withContext(Dispatchers.IO) { readStream(call.execute(), onTextDelta, usage) }
             } finally {
                 canceller.cancel()
             }
         }
     }
 
-    private fun readStream(response: okhttp3.Response, onTextDelta: ((String?) -> Unit)?): List<JsonObject> = response.use {
-        // Every response (including 429s) reports the plan's remaining usage.
+    internal fun readStream(response: okhttp3.Response, onTextDelta: ((String?) -> Unit)?, usage: TaskUsage? = null): List<JsonObject> = response.use {
+        // Usage headers are optional.
         CodexUsageStore.updateFromHeaders(response.headers)
         if (response.code == 401) throw UnauthorizedException()
         if (!response.isSuccessful) {
-            val text = response.body.string().take(800)
-            val detail = runCatching {
-                val obj = json.parseToJsonElement(text).jsonObject
-                (obj["detail"] ?: obj["error"]?.jsonObject?.get("message"))?.jsonPrimitive?.content
-            }.getOrNull() ?: text
             throw CodexException(
-                "Codex request failed (${response.code}): $detail",
+                when (response.code) {
+                    429 -> "已达到使用限制，请在 ChatGPT 设置中查看用量。"
+                    403 -> "请检查账号的套餐授权和模型权限。"
+                    else -> "模型请求失败（${response.code}），请在设置中选择账号可用的模型。"
+                },
                 retryable = response.code >= 500 || response.code == 408,
             )
         }
@@ -143,7 +143,8 @@ class CodexClient(
                 "response.output_item.done" -> event["item"]?.jsonObject?.let(items::add)
                 "response.output_text.delta" -> event["delta"]?.jsonPrimitive?.content?.let { onTextDelta?.invoke(it) }
                 "response.completed" -> {
-                    if (BuildConfig.DEBUG) android.util.Log.d("AndroidUseTiming", "usage ${event["response"]?.jsonObject?.get("usage")?.toString()?.take(300)}")
+                    val dataUsage = (event["response"] as? JsonObject)?.get("usage") as? JsonObject
+                    usage?.let { it.tokens += (dataUsage?.get("total_tokens") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L }
                     return items
                 }
                 "response.failed", "response.incomplete" ->
@@ -151,8 +152,7 @@ class CodexClient(
                 "error" -> throw streamError(event["error"] as? JsonObject ?: event, data.take(300))
             }
         }
-        if (items.isEmpty()) throw CodexException("Codex stream ended unexpectedly", retryable = true)
-        items
+        throw CodexException("响应提前结束，未执行未确认的操作。", retryable = true)
     }
 
     private fun streamError(error: JsonObject?, fallback: String): CodexException {
@@ -160,29 +160,42 @@ class CodexClient(
         val message = field("message") ?: fallback
         val code = field("code") ?: field("type")
         val retryable = code in RETRYABLE_CODES || "overloaded" in message.lowercase() || "try again" in message.lowercase()
-        return CodexException("Codex: $message", retryable)
+        return CodexException(if (code?.contains("usage_limit") == true) "套餐用量达到上限，请在 ChatGPT 设置中检查。" else "模型未能完成请求，请检查模型和网络。", retryable)
     }
 
     companion object {
         private const val MAX_RETRIES = 5
         private val RETRYABLE_CODES = setOf("server_error", "server_is_overloaded", "slow_down", "service_unavailable_error")
-        private const val ENDPOINT = "https://chatgpt.com/backend-api/codex/responses"
-        private const val MODELS_ENDPOINT = "https://chatgpt.com/backend-api/codex/models?client_version=0.200.0"
+        private const val ENDPOINT = "https://api.openai.com/v1/responses"
+        private const val MODELS_ENDPOINT = "https://api.openai.com/v1/models"
 
         /** Model slugs available to the signed-in subscription. */
-        suspend fun models(): List<String> = withContext(Dispatchers.IO) {
+        suspend fun models(): Map<String, String> = withContext(Dispatchers.IO) {
             val tokens = CodexAuth.fresh()
             val request = Request.Builder()
                 .url(MODELS_ENDPOINT)
                 .header("Authorization", "Bearer ${tokens.accessToken}")
-                .header("chatgpt-account-id", tokens.accountId)
-                .header("originator", "codex_cli_rs")
                 .build()
             Http.client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("models request failed (${response.code})")
                 Json.parseToJsonElement(response.body.string()).jsonObject["models"]?.jsonArray.orEmpty()
-                    .mapNotNull { (it as? JsonObject)?.get("slug")?.jsonPrimitive?.content }
+                    .filter { (it as? JsonObject)?.get("visibility")?.jsonPrimitive?.content == "list" }
+                    .mapNotNull {
+                        val slug = it.jsonObject["slug"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                        slug to (it.jsonObject["display_name"]?.jsonPrimitive?.content ?: slug)
+                    }.toMap()
             }
         }
     }
+}
+
+internal fun planTools(tools: JsonArray): JsonArray = buildJsonArray {
+    val (local, hosted) = tools.partition { it.jsonObject["type"]?.jsonPrimitive?.content in setOf("function","custom") }
+    if (local.isNotEmpty()) add(buildJsonObject {
+        put("type","namespace")
+        put("name","fairy")
+        put("description","Local tools for this Android assistant. Call the matching tool by its name.")
+        put("tools",JsonArray(local))
+    })
+    hosted.forEach { add(it) }
 }

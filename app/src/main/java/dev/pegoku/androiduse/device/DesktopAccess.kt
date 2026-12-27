@@ -17,9 +17,9 @@ internal class DesktopAccess(
 
     fun checkAccess() {
         if (allowLocked) {
-            if (!overrideEnabled()) throw DesktopStopped("Desktop stopped because permission to run while locked was turned off.")
+            if (!overrideEnabled()) throw DesktopStopped("已关闭锁屏运行权限，后台任务已停止。")
         } else if (isLocked()) {
-            throw DesktopStopped("Desktop stopped because the phone is locked. Unlock it and start the task again.")
+            throw DesktopStopped("手机已锁屏，后台任务已停止。请解锁后重试。")
         }
     }
 

@@ -35,4 +35,10 @@ class DesktopTaskTest {
         assertFalse(requestedBackground("No lo hagas en segundo plano", "en segundo plano"))
         assertFalse(requestedBackground("Run in the background? Actually use foreground", "in the background"))
     }
+
+    @Test fun k80RecommendationOriginalMessage() {
+        val raw = "在后台打开哔哩哔哩，告诉我首页推荐了哪些视频"
+        assertEquals("打开哔哩哔哩，告诉我首页推荐了哪些视频",desktopTask(raw))
+        assertTrue(useDesktop(raw,false))
+    }
 }

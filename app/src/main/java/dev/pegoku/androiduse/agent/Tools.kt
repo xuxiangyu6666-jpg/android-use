@@ -173,7 +173,8 @@ object Tools {
     )
 
     /** All tools; the free-form shell tool is only offered when the owner enabled it. */
-    fun definitions(shellEnabled: Boolean, canRequestSteps: Boolean = false): JsonArray = buildJsonArray {
+    fun definitions(shellEnabled: Boolean, canRequestSteps: Boolean = false, canSee: Boolean = false): JsonArray = buildJsonArray {
+        if (canSee) add(tool("inspect_screen", "Request one image on the next step only if UI labels cannot answer the question. Call alone."))
         if (canRequestSteps) add(tool(
             "request_steps",
             "Ask the reviewer for additional turns for this task only. Request only what is needed to finish and verify.",

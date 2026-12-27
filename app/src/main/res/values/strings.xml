@@ -1,3 +1,4 @@
 <resources>
-    <string name="app_name">安卓助手</string>
+    <string name="app_name">Fairy</string>
+    <string name="fairy_access_info">仅在你发起的任务中读取目标屏幕控件，并执行点击、滚动和输入。界面文字可能发送给模型。请避开密码、验证码和支付页面。可随时在系统设置中关闭。</string>
 </resources>

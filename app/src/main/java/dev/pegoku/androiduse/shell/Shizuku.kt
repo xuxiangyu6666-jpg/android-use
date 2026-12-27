@@ -38,7 +38,7 @@ object ShizukuShell {
             .daemon(false)
             .processNameSuffix("shell")
             .debuggable(BuildConfig.DEBUG)
-            .version(BuildConfig.VERSION_CODE * 31 + 3) // Include the service protocol revision.
+            .version(BuildConfig.VERSION_CODE * 31 + 4) // Include the service protocol revision.
     }
 
     private val connection = object : ServiceConnection {
@@ -91,7 +91,7 @@ object ShizukuShell {
         check(_state.value == ShizukuState.Ready) {
             when (_state.value) {
                 ShizukuState.NotRunning -> "Shizuku is not running. Start it from the Shizuku app."
-                else -> "Shizuku permission not granted to Android Use."
+                else -> "Shizuku permission not granted to Fairy."
             }
         }
         val deferred = CompletableDeferred<IShellService>()

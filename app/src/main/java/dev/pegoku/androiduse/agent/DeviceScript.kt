@@ -45,7 +45,7 @@ internal class DeviceScript(private val device: Device) {
         val a = args.drop(1)
         fun size(n: Int) = require(a.size == n) { "Wrong arguments. $HELP" }
         fun pixel(i: Int): Int {
-            val image = checkNotNull(device.lastObservation).bitmap
+            val image = checkNotNull(device.lastObservation?.bitmap) { "No image; use element ids." }
             val bound = if (i % 2 == 0) image.width else image.height
             return a[i].toInt().also { require(it in 0 until bound) { "Outside screenshot" } }
         }

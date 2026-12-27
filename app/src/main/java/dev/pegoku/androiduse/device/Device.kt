@@ -3,6 +3,9 @@ package dev.pegoku.androiduse.device
 import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import dev.pegoku.androiduse.ScreenMode
+import dev.pegoku.androiduse.TaskUsage
+import kotlinx.coroutines.ensureActive
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -26,8 +29,8 @@ import kotlin.math.roundToInt
 
 /** A captured screen: downscaled JPEG for the model plus the parsed accessibility tree. */
 class Observation(
-    val bitmap: Bitmap,
-    val jpegBase64: String,
+    val bitmap: Bitmap?,
+    val jpegBase64: String?,
     /** Multiply device pixels by this to get screenshot pixels. */
     val scale: Float,
     val tree: UiTree?,
@@ -60,6 +63,20 @@ class Device(
     }
 
 
+    val mode = dev.pegoku.androiduse.Settings(context).screenMode
+    var nativeReads = 0
+        private set
+    var nativeActions = 0
+        private set
+    var shellReads = 0
+        private set
+    var shellScrolls = 0
+        private set
+    var swipes = 0
+        private set
+    var nativeStatus = "未尝试"
+        private set
+    private val native get() = FairyAccessibility.forTask(displayId)
     private var screenWidth = 0
     private var screenHeight = 0
     var lastObservation: Observation? = null
@@ -84,7 +101,9 @@ class Device(
             policy.checkAccess()
             val session = Desktop()
             desktop = session
-            displayId = session.open(policy.allowLocked)
+            displayId = try { session.open(policy.allowLocked) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { error("系统未能创建独立虚拟屏。请检查 Shizuku 授权和系统兼容性。任务已停止，未切到主屏。") }
             screenWidth = Desktop.WIDTH
             screenHeight = Desktop.HEIGHT
             return null
@@ -102,7 +121,9 @@ class Device(
     /** Waits for the UI to stop changing after an action, instead of sleeping a fixed time. */
     suspend fun settle(idleMs: Long = 120, timeoutMs: Long = 800) {
         val start = System.nanoTime()
-        val idle = !offscreen && runCatching { ShizukuShell.call { waitForIdle(idleMs, timeoutMs) } }.getOrDefault(false)
+        val listener = native
+        listener?.awaitChange(idleMs.coerceAtMost(timeoutMs))
+        val idle = listener != null || !offscreen && runCatching { ShizukuShell.call { waitForIdle(idleMs, timeoutMs) } }.getOrDefault(false)
         if (!idle) delay((idleMs - (System.nanoTime() - start) / 1_000_000).coerceAtLeast(0))
         // Check animation progress with the persistent connection only. A fallback
         // uiautomator process can take seconds per sample, so use it just once.
@@ -118,11 +139,36 @@ class Device(
             val signature = tree.signature()
             if (signature == previous) return
             previous = signature
-            delay(100)
+            native?.awaitChange(100) ?: delay(100)
         } while (System.nanoTime() < deadline)
     }
 
-    suspend fun observe(): Observation = coroutineScope {
+    suspend fun observe(requestImage: Boolean = false, afterAction: Boolean = false): Observation {
+        // A newly created virtual display has no foreground app to observe yet.
+        if (offscreen && lastObservation == null && currentTree == null) {
+            return Observation(null, null, 1f, null, "New virtual display").also { lastObservation = it }
+        }
+        if (mode == ScreenMode.VISUAL) return visualObservation()
+        val previous = lastObservation?.tree
+        var tree = runCatching { dumpUi(fastOnly = true) }.getOrNull()
+        if (tree == null || tree.elements.isEmpty() || (afterAction && previous?.stateKey() == tree.stateKey())) {
+            delay(160)
+            tree = runCatching { dumpUi() }.getOrNull() ?: tree
+        }
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val stalled = afterAction && previous != null && tree?.stateKey() == previous.stateKey()
+        currentTree = tree
+        if (mode.needsImage(tree?.useful() == true, requestImage, stalled)) {
+            try {
+                return visualObservation()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { if (tree?.useful() != true) throw e }
+        }
+        currentTree = tree
+        return Observation(null, null, 1f, tree, null).also { lastObservation = it }
+    }
+
+    private suspend fun visualObservation(): Observation = coroutineScope {
         val shotJob = async { screenshot() }
         val treeJob = async { runCatching { dumpUi() } }
         var full = shotJob.await()
@@ -149,7 +195,7 @@ class Device(
         }
         screenWidth = full.width
         screenHeight = full.height
-        val scale = minOf(1f, MAX_SHOT_EDGE.toFloat() / max(full.width, full.height))
+        val scale = minOf(1f, (if (mode == ScreenMode.SMART) 960f else MAX_SHOT_EDGE.toFloat()) / max(full.width, full.height))
         val shot = if (scale < 1f) {
             Bitmap.createScaledBitmap(full, (full.width * scale).roundToInt(), (full.height * scale).roundToInt(), true)
                 .also { full.recycle() }
@@ -210,7 +256,7 @@ class Device(
     }
 
     private suspend fun waitForRegion(target: String, timeoutMs: Long): Boolean {
-        val reference = checkNotNull(lastObservation).bitmap
+        val reference = checkNotNull(lastObservation?.bitmap) { "No screenshot. Use a text, package or stable wait." }
         val region = Region.parse(target, reference.width, reference.height)
         val before = region.pixels(reference)
         return Waits.until(timeoutMs, intervalMs = 350) {
@@ -232,7 +278,7 @@ class Device(
     /** Just a downscaled screenshot (no UI tree, so no UiAutomation connection), for the assistant's screen sharing. */
     suspend fun captureScreen(): Pair<Bitmap, String> {
         val full = screenshot()
-        val scale = minOf(1f, MAX_SHOT_EDGE.toFloat() / max(full.width, full.height))
+        val scale = minOf(1f, (if (mode == ScreenMode.SMART) 960f else MAX_SHOT_EDGE.toFloat()) / max(full.width, full.height))
         val shot = if (scale < 1f) {
             Bitmap.createScaledBitmap(full, (full.width * scale).roundToInt(), (full.height * scale).roundToInt(), true)
                 .also { full.recycle() }
@@ -250,6 +296,8 @@ class Device(
     }
 
     private suspend fun screenshot(): Bitmap = withContext(Dispatchers.Default) {
+        check(mode != ScreenMode.ECONOMY) { "极省模式已禁止截图" }
+        kotlin.coroutines.coroutineContext[TaskUsage]?.let { it.shots++ }
         access?.checkAccess()
         if (offscreen) return@withContext checkNotNull(desktop).screenshot()
         val raw = ShizukuShell.bytes("screencap")
@@ -277,11 +325,32 @@ class Device(
 
     private suspend fun dumpUi(fastOnly: Boolean = false): UiTree {
         access?.checkAccess()
+        if (!offscreen && android.os.Build.VERSION.SDK_INT >= 30) {
+            val bounds = context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+            screenWidth = bounds.width()
+            screenHeight = bounds.height()
+        }
         if (screenWidth == 0) {
             shell("wm size").output.let { Regex("""(\d+)x(\d+)""").findAll(it).lastOrNull() }?.destructured?.let { (w, h) ->
                 screenWidth = w.toInt()
                 screenHeight = h.toInt()
             }
+        }
+        val connected = native
+        val serviceTree = try {
+            nativeStatus = if (connected == null) "未连接" else "未找到目标窗口"
+            connected?.snapshot(displayId)?.let {
+                nativeStatus = "无可用控件"
+                UiTree.parse(it,screenWidth,screenHeight)
+            }
+        } catch (_: Exception) {
+            nativeStatus = "读取失败"
+            null
+        }
+        if (serviceTree != null && serviceTree.useful()) {
+            nativeStatus = "可用"
+            nativeReads++
+            return serviceTree
         }
         val xml = runCatching { ShizukuShell.dumpUi(displayId) }.getOrNull() ?: run {
             check(!offscreen) { "Virtual display UI unavailable" }
@@ -290,7 +359,7 @@ class Device(
             val result = shell("rm -f $path; timeout 15 uiautomator dump $path >/dev/null 2>&1; cat $path", 20_000)
             result.output.substringAfter("<?xml", "").takeIf { it.isNotEmpty() }?.let { "<?xml$it" }
         } ?: error("UI hierarchy unavailable (screen may be animating or secure)")
-        return UiTree.parse(xml, screenWidth, screenHeight)
+        return UiTree.parse(xml, screenWidth, screenHeight).also { if (it.useful()) shellReads++ }
     }
 
     private fun toDevice(x: Number, y: Number): Pair<Int, Int> {
@@ -303,13 +372,15 @@ class Device(
         val seen = lastObservation?.tree?.get(id) ?: error("No element [$id] on the current screen")
         val now = currentTree ?: return seen
         if (now === lastObservation?.tree) return seen
-        val sameKind = now.elements.filter { it.className == seen.className && it.resourceId == seen.resourceId }
-        return sameKind.firstOrNull { it.bounds == seen.bounds }
+        check(now.packageName == lastObservation?.tree?.packageName) { "App changed; request fresh controls" }
+        val sameKind = now.elements.filter { it.enabled && it.className == seen.className && it.resourceId == seen.resourceId }
+        return sameKind.firstOrNull { it.bounds == seen.bounds && it.enabled &&
+            (seen.editable || (it.text == seen.text && it.description == seen.description && it.label == seen.label)) }
             ?: sameKind.filter {
                 (seen.text.isNotEmpty() && it.text == seen.text) || (seen.description.isNotEmpty() && it.description == seen.description)
             }.singleOrNull()
             // Containers resize when the keyboard opens or closes; fall back to the best overlapping one.
-            ?: sameKind.filter { seen.text.isEmpty() || it.text.isEmpty() }
+            ?: sameKind.filter { seen.text.isEmpty() && seen.description.isEmpty() && seen.label.isEmpty() && it.text.isEmpty() && it.description.isEmpty() && it.label.isEmpty() }
                 .map { it to overlap(it.bounds, seen.bounds) }
                 .filter { it.second > 0.5f }
                 .maxByOrNull { it.second }?.first
@@ -332,11 +403,23 @@ class Device(
             e.enabled && listOf(e.text, e.description, e.label).any { it.equals(label, ignoreCase = true) }
         }
         val target = matches.singleOrNull() ?: error("Expected one enabled match, found ${matches.size}")
-        return tapDevice(target.bounds.centerX(), target.bounds.centerY(), false)
+        return clickTarget(target, false)
     }
 
     suspend fun tapElement(id: Int, long: Boolean = false): String {
-        val b = element(id).bounds
+        val target = element(id)
+        check(target.enabled) { "Control disabled" }
+        return clickTarget(target,long)
+    }
+
+    private suspend fun clickTarget(target: UiElement, long: Boolean): String {
+        access?.checkAccess()
+        val pkg = currentTree?.packageName
+        if (pkg != null && native?.click(displayId,pkg,target,long) == true) {
+            nativeActions++
+            return "Clicked [${target.id}] via accessibility"
+        }
+        val b = target.bounds
         return tapDevice(b.centerX(), b.centerY(), long)
     }
 
@@ -373,7 +456,27 @@ class Device(
             ?: Rect(0, (screenHeight * 0.15).toInt(), screenWidth, (screenHeight * 0.85).toInt())
 
     /** One swipe moving the content in [direction]; [fraction] of the area is travelled. */
-    private suspend fun swipeArea(area: Rect, direction: String, fraction: Float, durationMs: Int): Boolean {
+    private suspend fun swipeArea(area: Rect, direction: String, fraction: Float, durationMs: Int, exact: Boolean): Boolean {
+        access?.checkAccess()
+        val pkg = currentTree?.packageName
+        if (direction in setOf("down","up")) {
+            if (offscreen && pkg.isNullOrBlank()) return false
+            if (pkg != null) {
+                val down = direction == "down"
+                if (native?.scroll(displayId,pkg,area,down,exact) == true) {
+                    nativeActions++
+                    return true
+                }
+                if (offscreen) {
+                    access?.checkAccess()
+                    val action = ShizukuShell.call {
+                        scrollNode(displayId,pkg,area.left,area.top,area.right,area.bottom,down,exact)
+                    }
+                    if (action < 0) return false
+                    if (action == 1) { shellScrolls++; return true }
+                }
+            }
+        }
         val cx = area.centerX()
         val cy = area.centerY()
         val dy = (area.height() * fraction / 2).toInt()
@@ -385,14 +488,14 @@ class Device(
             "right" -> swipeDevice(cx + dx, cy, cx - dx, cy, durationMs)
             "left" -> swipeDevice(cx - dx, cy, cx + dx, cy, durationMs)
             else -> error("Unknown scroll direction: $direction")
-        }
+        }.also { if (it) swipes++ }
     }
 
     suspend fun scroll(direction: String, elementId: Int?, pages: Int): String {
         val area = scrollArea(elementId)
         val count = pages.coerceIn(1, 10)
         repeat(count) { i ->
-            if (!swipeArea(area, direction, 0.7f, 300)) return "Scroll failed"
+            if (!swipeArea(area, direction, 0.7f, 300, elementId != null)) return "Scroll failed"
             if (i < count - 1) settle(150, 1_500)
         }
         return "Scrolled $direction" + if (count > 1) " $count pages" else ""
@@ -411,7 +514,7 @@ class Device(
         visibleMatch(currentTree)?.let { return "\"$query\" is already visible" }
         var previous = currentTree?.signature()
         for (swipes in 1..maxSwipes) {
-            if (!swipeArea(area, direction, 0.6f, 250)) return "Scroll failed"
+            if (!swipeArea(area, direction, 0.6f, 250, elementId != null)) return "Scroll failed"
             settle(200, 1_500)
             if (visibleMatch(currentTree) != null) return "Scrolled $direction $swipes time(s); \"$query\" is now visible"
             val signature = currentTree?.signature()
@@ -436,7 +539,10 @@ class Device(
             settle(150, 1_200)
         }
         access?.checkAccess()
-        val direct = runCatching { ShizukuShell.call { setText(displayId, text, !clearFirst) } }.getOrDefault(false)
+        val pkg = currentTree?.packageName
+        val byNode = pkg != null && native?.input(displayId,pkg,text,!clearFirst) == true
+        if (byNode) nativeActions++
+        val direct = byNode || runCatching { ShizukuShell.call { setText(displayId, text, !clearFirst) } }.getOrDefault(false)
         if (!direct) {
             if (offscreen) return "Typing failed: focus an editable field on the virtual display"
             if (clearFirst) {
@@ -518,12 +624,28 @@ class Device(
             ?: apps.firstOrNull { it.packageName.lowercase().contains(q) }
     }
 
-    suspend fun launchApp(query: String): String {
-        val app = findApp(query) ?: return "No installed app matches \"$query\". Use list_apps to see what is installed."
+    // Known aliases also work on devices that restrict launcher enumeration.
+    internal suspend fun launchKnownPackage(pkg: String): Boolean {
+        val start = if (offscreen) startActivity else "am start --display 0 -f 0x10200000"
+        val result = shell("$start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${quote(pkg)}")
+        return result.ok && "Error" !in result.output
+    }
+
+    internal suspend fun launchSystemSettings(): Boolean {
+        val r = shell("$startActivity -a android.settings.SETTINGS -p com.android.settings")
+        return r.ok && "Error" !in r.output
+    }
+
+    suspend fun launchExact(app: AppInfo): String {
         val flags = if (offscreen) "" else " -f 0x10200000"
         val result = shell("$startActivity -n ${quote("${app.packageName}/${app.activity}")} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER$flags")
         return if (result.ok && "Error" !in result.output) "Launched ${app.label} (${app.packageName})"
         else "Failed to launch ${app.label}: ${result.output.take(300)}"
+    }
+
+    suspend fun launchApp(query: String): String {
+        val app = findApp(query) ?: return "No installed app matches \"$query\". Use list_apps to see what is installed."
+        return launchExact(app)
     }
 
     suspend fun openUri(uri: String, packageName: String?): String {

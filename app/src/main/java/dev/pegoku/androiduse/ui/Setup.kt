@@ -3,15 +3,11 @@
 package dev.pegoku.androiduse.ui
 
 import androidx.compose.material3.ButtonDefaults
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -244,7 +240,7 @@ internal fun ShizukuStep(shizuku: ShizukuState) {
     val context = LocalContext.current
     when (shizuku) {
         ShizukuState.Ready -> StepRow(done = true, title = "Shizuku", status = "已连接。")
-        ShizukuState.PermissionNeeded -> StepRow(done = false, title = "Shizuku", status = "Shizuku 正在运行，请授权安卓助手使用。") {
+        ShizukuState.PermissionNeeded -> StepRow(done = false, title = "Shizuku", status = "Shizuku 正在运行，请授权Fairy使用。") {
             FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = ShizukuShell::requestPermission) { Text("授权") }
         }
         ShizukuState.NotRunning -> StepRow(done = false, title = "Shizuku", status = "尚未运行。请通过无线调试或 Root 启动 Shizuku 后返回。") {
@@ -263,40 +259,40 @@ internal fun SignInStep(tokens: CodexTokens?) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
     var login by remember { mutableStateOf<CodexAuth.Login?>(null) }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        message = runCatching {
-            val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
-            CodexAuth.importAuthJson(text)
-            "已导入。"
-        }.getOrElse { "导入失败：${it.message}" }
-    }
-
     val pending = login
+    fun begin(newAccount: Boolean) {
+        val started = runCatching { CodexAuth.startLogin(newAccount) }.getOrElse {
+            message = "无法启动本机授权，请重试。"
+            return
+        }
+        login = started
+        message = null
+        runCatching { openInBrowser(context, started.url) }.onFailure {
+            started.cancel()
+            login = null
+            message = "无法打开浏览器，请检查默认浏览器。"
+            return
+        }
+        scope.launch {
+            try {
+                started.complete()
+            } catch (e: Exception) {
+                message = if (e is IllegalStateException || e is IllegalArgumentException)
+                    "登录失败，请确认授权已完成、套餐可用且账号匹配。" else "登录已取消或网络不可用，请重试。"
+            } finally {
+                started.cancel()
+                login = null
+            }
+        }
+    }
     when {
-        tokens != null -> StepRow(done = true, title = "ChatGPT", status = "已登录：${tokens.email ?: "未知账号"}")
-        pending != null -> StepRow(done = false, title = "ChatGPT", status = "请在浏览器中完成登录。如果跳转到了 ChatGPT 应用或提示会话过期，请将链接复制到浏览器打开。") {
-            OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("登录链接", pending.url))
-                message = "已复制链接。"
-            }) { Text("复制链接") }
+        tokens != null -> StepRow(done = true, title = "ChatGPT", status = tokens.email ?: "已登录")
+        pending != null -> StepRow(done = false, title = "ChatGPT", status = "请在系统浏览器确认授权，再返回 Fairy。") {
             TextButton(shapes = ButtonDefaults.shapes(), onClick = { pending.cancel() }) { Text("取消") }
         }
-        else -> StepRow(done = false, title = "ChatGPT", status = "登录要使用其套餐额度的 ChatGPT 账号。") {
-            FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = {
-                val started = runCatching { CodexAuth.startLogin() }.getOrElse {
-                    message = "无法启动登录：${it.message}"
-                    return@FilledTonalButton
-                }
-                login = started
-                message = null
-                openInBrowser(context, started.url)
-                scope.launch {
-                    message = runCatching { started.complete(); null }.getOrElse { it.message }
-                    login = null
-                }
-            }) { Text("登录") }
-            OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("导入 auth.json") }
+        else -> StepRow(done = false, title = "ChatGPT", status = "Fairy 是独立开源应用。授权后，符合条件的请求会消耗 ChatGPT 套餐额度。操作时截图和界面内容可能发送给 OpenAI，请避开敏感页面。") {
+            FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = { begin(false) }) { Text("使用 ChatGPT 登录") }
+            if (CodexAuth.registered()) TextButton(onClick = { begin(true) }) { Text("换账号") }
         }
     }
     message?.let {
@@ -315,24 +311,21 @@ internal fun AccountCard(tokens: CodexTokens, shizukuReady: Boolean) {
     val colors = MaterialTheme.colorScheme
     val usage by CodexUsageStore.usage.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var refreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { CodexUsageStore.refresh() }
+    val context = LocalContext.current
+    var signingOut by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth(), color = colors.card, shape = MaterialTheme.shapes.large, border = hairline()) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Eyebrow(tokens.plan?.let { "$it 套餐" } ?: "ChatGPT")
+                    Eyebrow("ChatGPT")
                     Text(tokens.email ?: "已登录", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                TextButton(shapes = ButtonDefaults.shapes(), 
-                    onClick = { scope.launch { refreshing = true; CodexUsageStore.refresh(); refreshing = false } },
-                    enabled = !refreshing,
-                ) { Text(if (refreshing) "刷新中…" else "刷新") }
+                TextButton(onClick = { runCatching { openInBrowser(context, "https://chatgpt.com/settings/usage") } }) { Text("管理用量") }
             }
             Column(Modifier.padding(end = 8.dp, top = 10.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 val current = usage
                 if (current == null) {
-                    Hint("暂未获取到用量。")
+                    Hint("正在使用 ChatGPT 套餐。实际用量请在 ChatGPT 设置中查看。")
                 } else {
                     listOfNotNull(current.primary, current.secondary).forEach { window -> UsageBar(window) }
                     if (current.limitReached) Hint("额度已用完，请在重置后再运行任务。", color = colors.error)
@@ -342,7 +335,15 @@ internal fun AccountCard(tokens: CodexTokens, shizukuReady: Boolean) {
                 Box(Modifier.size(8.dp).background(if (shizukuReady) colors.success else colors.error, CircleShape))
                 Spacer(Modifier.width(8.dp))
                 Hint(if (shizukuReady) "Shizuku 已连接" else "Shizuku 未连接", modifier = Modifier.weight(1f))
-                TextButton(shapes = ButtonDefaults.shapes(), onClick = { CodexAuth.signOut(); CodexUsageStore.clear() }) { Text("退出登录") }
+                TextButton(shapes = ButtonDefaults.shapes(), enabled = !signingOut, onClick = {
+                    signingOut = true
+                    scope.launch {
+                        val ok = CodexAuth.signOut()
+                        CodexUsageStore.clear()
+                        signingOut = false
+                        if (!ok) android.widget.Toast.makeText(context, "已在本机退出，请在 ChatGPT 设置中断开授权。", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("退出登录") }
             }
         }
     }
@@ -427,7 +428,7 @@ internal fun AssistantCard(shizuku: ShizukuState) {
             }
             Text(
                 if (isDefault) "长按主屏幕键，即可在任意应用上方提问或执行任务。"
-                else "设为默认助手后，长按主屏幕键即可唤起安卓助手。",
+                else "设为默认助手后，长按主屏幕键即可唤起Fairy。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
@@ -441,8 +442,8 @@ internal fun AssistantCard(shizuku: ShizukuState) {
                         } else null
                         isDefault = isDefaultAssistant(context)
                         if (!isDefault) {
-                            message = role?.output?.takeIf { it.isNotBlank() }?.let { "自动设置失败（$it），请手动选择「安卓助手」。" }
-                                ?: "请将「安卓助手」设为默认数字助理。"
+                            message = role?.output?.takeIf { it.isNotBlank() }?.let { "自动设置失败（$it），请手动选择「Fairy」。" }
+                                ?: "请将「Fairy」设为默认数字助理。"
                             openAssistantSettings(context)
                         } else {
                             message = null

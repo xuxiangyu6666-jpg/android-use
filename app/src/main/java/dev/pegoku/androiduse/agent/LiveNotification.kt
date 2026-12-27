@@ -56,7 +56,7 @@ object LiveNotification {
 
         val builder = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(state.task?.let { clip(it, 80) } ?: "安卓助手正在执行任务")
+            .setContentTitle(state.task?.let { clip(it, 80) } ?: "Fairy正在执行任务")
             .setContentText(status)
             .setSubText(details.ifBlank { null })
             .setOngoing(true)

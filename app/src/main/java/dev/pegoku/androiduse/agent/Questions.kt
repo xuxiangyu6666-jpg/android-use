@@ -72,7 +72,7 @@ object Questions {
         ).addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("输入回答").build()).build()
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("安卓助手需要你回答")
+            .setContentTitle("Fairy需要你回答")
             .setContentText(request.question)
             .setStyle(Notification.BigTextStyle().bigText(request.question))
             .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))

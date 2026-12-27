@@ -22,6 +22,7 @@ data class UiElement(
     val selected: Boolean,
     val focused: Boolean,
     val enabled: Boolean,
+    val sourcePackage: String = "",
 )
 
 class UiTree(val packageName: String?, val elements: List<UiElement>) {
@@ -30,6 +31,37 @@ class UiTree(val packageName: String?, val elements: List<UiElement>) {
 
     /** Cheap fingerprint of what is on screen, used to detect that scrolling made no progress. */
     fun signature(): Int = elements.fold(packageName.hashCode()) { acc, e -> 31 * acc + (e.text + e.description + e.bounds).hashCode() }
+
+    fun useful() = elements.any { e ->
+        e.text.isNotBlank() || e.description.isNotBlank() || e.label.isNotBlank() ||
+            e.editable || (e.clickable && e.resourceId.isNotBlank())
+    }
+
+    /** Keep the original ids. Repeated actionable labels may refer to different rows. */
+    fun compact(): String = buildString {
+        val seen = hashSetOf<String>()
+        for (e in elements) {
+            val flags = buildList {
+                if (e.clickable) add("tap")
+                if (e.longClickable) add("long")
+                if (e.scrollable) add("scroll")
+                if (e.editable) add("edit")
+                if (e.checkable) add(if (e.checked) "on" else "off")
+                if (e.selected) add("selected")
+                if (e.focused) add("focus")
+                if (!e.enabled) add("disabled")
+            }.joinToString(",")
+            val text = listOf(e.text, e.description, e.label).filter { it.isNotBlank() }.distinct()
+                .joinToString(" / ").ifBlank { e.resourceId.substringAfterLast('/') }
+                .replace('\n',' ').replace('\r',' ').take(110)
+            if (text.isBlank() && flags.isEmpty()) continue
+            val line = "$text $flags".trim()
+            if (!seen.add("$line@${e.bounds}")) continue
+            append("[${e.id}] ").append(line).append('\n')
+        }
+    }
+
+    fun stateKey(): Int = elements.fold(packageName.hashCode()) { acc, e -> 31 * acc + e.hashCode() }
 
     /** Compact one-line-per-element listing, with coordinates scaled into screenshot space. */
     fun describe(scale: Float): String = buildString {
@@ -104,6 +136,7 @@ class UiTree(val packageName: String?, val elements: List<UiElement>) {
                     elements += UiElement(
                         id = elements.size + 1,
                         className = cls,
+                        sourcePackage = a["package"].orEmpty(),
                         text = text,
                         description = desc,
                         resourceId = a["resource-id"].orEmpty().substringAfter(":id/"),

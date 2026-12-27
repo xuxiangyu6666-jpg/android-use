@@ -56,7 +56,7 @@ object RunTraceStore {
                 zip.write(text.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
-            entry("README.txt", "Android Use diagnostics v1\n" +
+            entry("README.txt", "Fairy diagnostics v1\n" +
                 "chats.json contains saved conversations. runs/*.jsonl contains timestamped events for the last 30 runs since tracing was installed.\n" +
                 "Old actions cannot be recovered. A run without run_end was interrupted. A live export may end with a partial JSON line; ignore that last line.\n" +
                 "Includes private chat text, screen text and action arguments. No screenshots or authentication store are exported. Review before sharing.\n")

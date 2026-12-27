@@ -72,6 +72,6 @@ object ShellPolicy {
     /** Returns why a command is refused outright, or null if it may be considered. */
     fun forbiddenReason(command: String): String? =
         FORBIDDEN.firstOrNull { it.containsMatchIn(command) }?.let {
-            "Refused: this command can delete data, break the device or tamper with Android Use/Shizuku (matched `${it.pattern}`)."
+            "Refused: this command can delete data, break the device or tamper with Fairy/Shizuku (matched `${it.pattern}`)."
         }
 }

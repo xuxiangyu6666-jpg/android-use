@@ -35,4 +35,6 @@ interface IShellService {
     int createDesktop(in Surface surface, int width, int height, int density, boolean allowLocked) = 11;
     void releaseDesktop() = 12;
     String readEditor(int displayId, String expectedPackage, int offset) = 13;
+    // Perform a vertical control action only on the validated virtual display.
+    int scrollNode(int displayId, String pkg, int left, int top, int right, int bottom, boolean down, boolean exact) = 14;
 }

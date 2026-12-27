@@ -250,14 +250,14 @@ private fun ScreenChip(screen: SharedScreen, selected: Boolean, onToggle: () -> 
         onClick = onToggle,
     ) {
         Row(Modifier.padding(start = 5.dp, end = 14.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(
+            if (screen.thumbnail == null) Text("文") else Image(
                 screen.thumbnail.asImageBitmap(), null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(width = 20.dp, height = 32.dp).clip(RoundedCornerShape(5.dp)),
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                if (selected) "已附上屏幕" else "附上屏幕",
+                if (screen.thumbnail == null) (if (selected) "已附控件文字" else "附上控件文字") else if (selected) "已附上屏幕" else "附上屏幕",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (selected) colors.onPrimaryContainer else colors.onSurface,
             )

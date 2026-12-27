@@ -60,11 +60,7 @@ data class CodexUsage(
         get() = listOfNotNull(primary, secondary).joinToString(" · ") { "${it.label} ${it.leftPercent}% left" }
 }
 
-/**
- * Remaining ChatGPT-plan usage for Codex. Every Codex response carries the current limits in
- * x-codex-* headers, so this stays fresh as a side effect of normal use; [refresh] asks the same
- * usage endpoint Codex's /status uses when nothing has been sent yet.
- */
+/** Optional usage indicators, populated only when the service reports them. */
 object CodexUsageStore {
     private val _usage = MutableStateFlow<CodexUsage?>(null)
     val usage: StateFlow<CodexUsage?> = _usage.asStateFlow()
@@ -83,23 +79,6 @@ object CodexUsageStore {
         if (primary != null || secondary != null) {
             _usage.value = CodexUsage(primary, secondary, limitReached = listOfNotNull(primary, secondary).any { it.usedPercent >= 100 })
         }
-    }
-
-    suspend fun refresh(): CodexUsage? = withContext(Dispatchers.IO) {
-        runCatching {
-            val tokens = CodexAuth.fresh()
-            val request = Request.Builder()
-                .url("https://chatgpt.com/backend-api/wham/usage")
-                .header("Authorization", "Bearer ${tokens.accessToken}")
-                .header("chatgpt-account-id", tokens.accountId)
-                .header("originator", "codex_cli_rs")
-                .header("Accept", "application/json")
-                .build()
-            Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                parse(Json.parseToJsonElement(response.body.string()).jsonObject)
-            }
-        }.getOrNull()?.also { _usage.value = it }
     }
 
     internal fun parse(root: JsonObject): CodexUsage? {

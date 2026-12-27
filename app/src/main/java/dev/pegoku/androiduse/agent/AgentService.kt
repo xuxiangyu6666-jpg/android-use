@@ -59,7 +59,7 @@ class AgentService : Service() {
             .newWakeLock(lock, "android-use:task")
             .apply { acquire(60 * 60_000L) }
 
-        scope.launch { CodexUsageStore.refresh() }
+
         // Keep the live notification in step with the task, at most a couple of updates per second.
         val updates = scope.launch {
             combine(TaskRunner.state, Approvals.current, Questions.current, CodexUsageStore.usage, TaskRunner.paused) { state, approval, question, usage, _ ->
@@ -70,7 +70,7 @@ class AgentService : Service() {
         }
         TaskRunner.job = scope.launch {
             try {
-                val result = TaskRunner.execute(this@AgentService, task, intent.getBooleanExtra(EXTRA_FROM_HOME, true), offscreen)
+                val result = TaskRunner.execute(this@AgentService, task, intent.getBooleanExtra(EXTRA_FROM_HOME, true), offscreen, intent.getBooleanExtra("fairy.direct", false))
                 ResultNotification.show(this@AgentService, task, result)
             } finally {
                 withContext(NonCancellable) {

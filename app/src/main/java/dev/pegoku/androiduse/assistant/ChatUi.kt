@@ -291,6 +291,7 @@ internal fun TaskRow(message: ChatMessage, latest: Boolean = false, onShowSteps:
                         Spacer(Modifier.width(8.dp))
                         Eyebrow(
                             buildString {
+                                if (mine && live) append(if (run.offscreen) "后台虚拟屏 · " else "主屏 · ")
                                 append(when (message.success) { null -> "执行中"; true -> "已完成"; false -> "未完成" })
                                 if (steps != null) append(if (running) " · 第 $steps 步" else if (steps == 1) " · 1 步" else " · $steps 步")
                             },
@@ -465,7 +466,7 @@ internal fun InputBar(
     onSend: (String) -> Unit,
     onMic: () -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "向安卓助手提问",
+    placeholder: String = "向Fairy提问",
     /** Files picked for the next message; the caller takes them in [onSend]. Null hides the attach button. */
     attachments: PendingAttachments? = null,
 ) {
@@ -527,8 +528,8 @@ internal fun InputBar(
                 if (screen != null) {
                     // Attached screen: thumbnail with a tap-to-remove affordance.
                     Box(Modifier.padding(start = 8.dp).clickable(onClick = onToggleScreen)) {
-                        Image(
-                            screen.thumbnail.asImageBitmap(), "已附上屏幕",
+                        if (screen.thumbnail == null) Text("文") else Image(
+                screen.thumbnail.asImageBitmap(), "已附上屏幕",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(width = 28.dp, height = 48.dp).clip(RoundedCornerShape(6.dp)),
                         )

@@ -7,6 +7,15 @@ import dev.pegoku.androiduse.assistant.SpeechLanguage
 class Settings(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    // The old virtual_default key defaulted to true. Upgrade into opt-in background tasks.
+    var backgroundDefault: Boolean
+        get() = android.os.Build.VERSION.SDK_INT >= 34 && prefs.getBoolean("background_multistep_opt_in", false)
+        set(value) = prefs.edit().putBoolean("background_multistep_opt_in",value).apply()
+
+    var screenMode: ScreenMode
+        get() = ScreenMode.load(prefs.getString("screen_mode", null))
+        set(value) = prefs.edit().putString("screen_mode", value.name).apply()
+
     var model: String
         get() = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
         set(value) = prefs.edit().putString("model", value.trim()).apply()

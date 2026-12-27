@@ -17,13 +17,14 @@ val releaseStore = signingValue("storeFile", "KEYSTORE_FILE")
 android {
     namespace = "dev.pegoku.androiduse"
     compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "dev.pegoku.androiduse.cn"
+        applicationId = "dev.pegoku.androiduse.fairy"
         minSdk = 28
         targetSdk = 37
-        versionCode = providers.gradleProperty("versionCode").orElse("2").get().toInt()
-        versionName = providers.gradleProperty("versionName").orElse("0.2.0").get()
+        versionCode = providers.gradleProperty("versionCode").orElse("109").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("0.5.3-preview.6").get()
     }
 
     signingConfigs {

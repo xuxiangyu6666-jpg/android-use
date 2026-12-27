@@ -1,6 +1,7 @@
 package dev.pegoku.androiduse.shell
 
 import android.content.Context
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Binder
@@ -105,6 +106,12 @@ class ShellService @JvmOverloads constructor(private val context: Context? = nul
     override fun tap(displayId: Int, x: Int, y: Int, durationMs: Long): Boolean = valid(displayId) && guarded { tap(displayId, x, y, durationMs) }
 
     override fun swipe(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean = valid(displayId) && guarded { swipe(displayId, x1, y1, x2, y2, durationMs) }
+
+    @Synchronized
+    override fun scrollNode(displayId: Int, pkg: String, left: Int, top: Int, right: Int, bottom: Int, down: Boolean, exact: Boolean): Int {
+        if (displayId <= 0 || !valid(displayId) || pkg.isBlank() || Build.VERSION.SDK_INT < 34) return -1
+        return automation?.scrollNode(displayId, pkg, Rect(left, top, right, bottom), down, exact) ?: -1
+    }
 
     override fun key(displayId: Int, keyCode: Int): Boolean = valid(displayId) && guarded { key(displayId, keyCode) }
 

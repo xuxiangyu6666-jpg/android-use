@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
                         listening = speech.listening,
                         partialSpeech = speech.partial,
                         onMic = { speech.toggle { ChatEngine.send(this, it, null) } },
-                        onCopy = { text -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("安卓助手", text)) },
+                        onCopy = { text -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Fairy", text)) },
                         onSpeak = speaker::speak,
                     )
                 }
@@ -182,6 +182,28 @@ private fun Root(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val settings = remember { Settings(context) }
+    val account by CodexAuth.tokens.collectAsStateWithLifecycle()
+    LaunchedEffect(account?.clientId) {
+        if (account != null && settings.model == Settings.DEFAULT_MODEL) {
+            val choices = runCatching { dev.pegoku.androiduse.llm.CodexClient.models() }.getOrNull()
+            if (!choices.isNullOrEmpty() && settings.model == Settings.DEFAULT_MODEL && settings.model !in choices)
+                settings.model = choices.keys.first()
+        }
+    }
+    val notices = remember { context.getSharedPreferences("fairy_notices", 0) }
+    var needsNotice by remember { mutableStateOf(!notices.getBoolean("plan", false)) }
+    if (account != null && needsNotice) {
+        fun dismissNotice() {
+            notices.edit().putBoolean("plan", true).apply()
+            needsNotice = false
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { dismissNotice() },
+            title = { Text("正在使用 ChatGPT 套餐") },
+            text = { Text("Fairy 中符合条件的请求将使用你的套餐额度。你可以在 ChatGPT 设置中管理用量或撤销授权。请勿在密码、验证码或支付界面执行任务。") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissNotice() }) { Text("知道了") } }
+        )
+    }
     var showSettings by remember { mutableStateOf(false) }
     // A shared task always lands in the chat.
     LaunchedEffect(sharedTask.value, sharedFiles.value) { if (sharedTask.value != null || sharedFiles.value.isNotEmpty()) showSettings = false }
@@ -337,7 +359,7 @@ private fun ChatScreen(
                         onToggleScreen = {},
                         onSend = ::send,
                         onMic = onMic,
-                        placeholder = if (ready) "提问，或告诉我你想做什么" else "请先完成设置",
+                        placeholder = if (ready) (if (settings.backgroundDefault) "打开应用到主屏，多步任务走后台" else "默认前台，后台任务加「在后台运行」") else "请先完成设置",
                         attachments = attachments,
                     )
                 }
@@ -483,7 +505,7 @@ private fun Drawer(
             Column(Modifier.weight(1f)) {
                 Text(tokens?.email ?: "尚未登录", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    tokens?.plan?.let { "${it.replaceFirstChar(Char::uppercase)} 套餐" } ?: "设置",
+                    if (tokens != null) "ChatGPT 套餐" else "设置",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                 )
             }

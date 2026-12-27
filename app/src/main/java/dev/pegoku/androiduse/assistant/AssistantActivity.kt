@@ -24,7 +24,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The assistant overlay, opened by the system's assist gesture (long-press home / power) once
- * Android Use is the default digital assistant. It floats over the current app like Gemini.
+ * Fairy is the default digital assistant. It floats over the current app like Gemini.
  */
 class AssistantActivity : ComponentActivity() {
 
@@ -56,10 +56,14 @@ class AssistantActivity : ComponentActivity() {
     private fun captureThenReveal() {
         if (ShizukuShell.state.value != ShizukuState.Ready) return reveal()
         lifecycleScope.launch {
-            val capture = withTimeoutOrNull(CAPTURE_TIMEOUT_MS) { runCatching { Device(this@AssistantActivity).captureScreen() }.getOrNull() }
-            if (capture != null) {
-                val (bitmap, jpeg) = capture
-                screen = SharedScreen(thumbnail = bitmap, jpegBase64 = jpeg, text = "", app = null)
+            val device = Device(this@AssistantActivity)
+            screen = withTimeoutOrNull(CAPTURE_TIMEOUT_MS) {
+                val tree = if (device.mode == dev.pegoku.androiduse.ScreenMode.VISUAL) null
+                    else runCatching { device.liveTree() }.getOrNull()
+                val capture = if (device.mode.needsImage(tree?.useful() == true, false, false))
+                    runCatching { device.captureScreen() }.getOrNull() else null
+                if (capture == null && tree?.useful() != true) null
+                else SharedScreen(capture?.first, capture?.second, tree?.compact().orEmpty(), tree?.packageName)
             }
             reveal()
         }
@@ -81,7 +85,7 @@ class AssistantActivity : ComponentActivity() {
                     finish()
                 },
                 onCopy = { text ->
-                    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Android Use", text))
+                    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Fairy", text))
                 },
                 onSpeak = speaker::speak,
             )

@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pegoku.androiduse.Settings
+import androidx.compose.foundation.clickable
+import dev.pegoku.androiduse.ScreenMode
 import dev.pegoku.androiduse.agent.Guard
 import dev.pegoku.androiduse.llm.CodexClient
 import dev.pegoku.androiduse.memory.Memory
@@ -103,7 +105,9 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                     AssistantCard(shizuku)
                 }
             }
-            item { ModelsSection(settings) }
+            item { NativeSection(settings) }
+            item { ScreenModeSection(settings) }
+            item { androidx.compose.runtime.key(tokens?.clientId) { ModelsSection(settings) } }
             item { AgentSection(settings) }
             item { VoiceInputSection(settings) }
             if (Build.VERSION.SDK_INT >= 34) item { DesktopSection(settings) }
@@ -170,14 +174,21 @@ private fun ModelsSection(settings: Settings) {
     var model by remember { mutableStateOf(settings.model) }
     var fastModel by remember { mutableStateOf(settings.fastModel) }
     var effort by remember { mutableStateOf(settings.effort) }
-    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var catalog by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val models = catalog.keys.toList()
     var menuOpen by remember { mutableStateOf(false) }
     var fastMenuOpen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        models = withContext(Dispatchers.IO) { runCatching { CodexClient.models() }.getOrDefault(emptyList()) }
+        catalog = withContext(Dispatchers.IO) { runCatching { CodexClient.models() }.getOrDefault(emptyMap()) }
+        if (catalog.isNotEmpty() && model !in catalog && model == Settings.DEFAULT_MODEL) {
+            model = catalog.keys.first()
+            settings.model = model
+        }
     }
 
-    Section("模型", "使用已登录的 ChatGPT 账号额度。") {
+    val browserContext = androidx.compose.ui.platform.LocalContext.current
+    Section("模型", "已授权的请求使用 ChatGPT 套餐，模型以账号可用列表为准。") {
+        androidx.compose.material3.TextButton(onClick = { runCatching { openInBrowser(browserContext,"https://chatgpt.com/settings/usage") } }) { Text("管理用量") }
         ExposedDropdownMenuBox(expanded = menuOpen && models.isNotEmpty(), onExpandedChange = { menuOpen = it }) {
             OutlinedTextField(
                 value = model,
@@ -191,7 +202,7 @@ private fun ModelsSection(settings: Settings) {
             ExposedDropdownMenu(expanded = menuOpen && models.isNotEmpty(), onDismissRequest = { menuOpen = false }) {
                 models.forEach { slug ->
                     DropdownMenuItem(
-                        text = { Text(slug) },
+                        text = { Text(catalog[slug] ?: slug) },
                         onClick = { model = slug; settings.model = slug; menuOpen = false },
                         contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                     )
@@ -216,7 +227,7 @@ private fun ModelsSection(settings: Settings) {
                 )
                 (listOf(Settings.DEFAULT_FAST_MODEL) + models).filter { it.isNotBlank() }.distinct().forEach { slug ->
                     DropdownMenuItem(
-                        text = { Text(slug) },
+                        text = { Text(catalog[slug] ?: slug) },
                         onClick = { fastModel = slug; settings.fastModel = slug; fastMenuOpen = false },
                         contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                     )
@@ -457,11 +468,56 @@ private fun DiagnosticsSection() {
             exporting = false
         }
     }
-    Section("诊断", "导出聊天记录和最近 30 次操作日志，用于排查延迟和重复操作。") {
+    Section("诊断", "导出内容包含聊天记录和最近 30 次操作日志，可能含私人信息，请勿直接分享。") {
         Hint("内容可能包含私人聊天、屏幕文字及操作参数，分享前请检查。仅新任务有详细记录。")
         OutlinedButton(shapes = ButtonDefaults.shapes(), enabled = !exporting, onClick = { launcher.launch("android-use-diagnostics-${System.currentTimeMillis()}.zip") }) {
             Text(if (exporting) "正在导出…" else "导出聊天和操作记录")
         }
         result?.let { Hint(it) }
+    }
+}
+
+@Composable
+private fun ScreenModeSection(settings: Settings) {
+    var mode by remember { mutableStateOf(settings.screenMode) }
+    Section("屏幕识别模式", "下次任务或唤起助手时生效。控件文字也会发送给模型，手动添加的附件不受此设置限制。") {
+        ScreenMode.entries.forEach { item ->
+            Row(Modifier.fillMaxWidth().clickable { mode = item; settings.screenMode = item }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.RadioButton(selected = mode == item, onClick = null)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.title + if (item == ScreenMode.SMART) " · 推荐" else "", style = MaterialTheme.typography.titleSmall)
+                    Hint(item.description)
+                }
+            }
+        }
+        Hint("直接说「返回桌面」「打开微信」「音量加一格」可在本机执行。任务结果显示执行阶段的模型请求、截图和耗时。")
+    }
+}
+
+@Composable
+private fun NativeSection(settings: Settings) {
+    val context = LocalContext.current
+    val service by dev.pegoku.androiduse.device.FairyAccessibility.connection.collectAsStateWithLifecycle()
+    var background by remember { mutableStateOf(settings.backgroundDefault) }
+    Section("后台运行与无障碍", "虚拟屏由 Shizuku 创建，适用于支持副屏的应用。任务结束后关闭副屏，运行通知可随时停止任务。") {
+        if (Build.VERSION.SDK_INT >= 34) {
+            SwitchRow("多步任务默认后台执行", "默认关闭，普通任务在主屏执行。开启后多步任务默认走虚拟屏，单独打开已识别的应用仍会在主屏显示。", background) {
+                background = it
+                settings.backgroundDefault = it
+            }
+            Hint("在指令开头或结尾加「在后台运行」只影响本次。例如「打开设置向下滑动一次，在后台运行」。")
+        } else Hint("独立虚拟屏需要 Android 14 或更高版本。")
+        Text(if (service != null) "Fairy 控件操作 · 已连接" else "Fairy 控件操作 · 未连接", style = MaterialTheme.typography.titleSmall)
+        Hint("开启后可读取任务所在屏幕的控件、执行点击、滚动和输入。界面文字可能发送给模型。无障碍无法读取副屏时尝试 Shizuku。")
+        OutlinedButton(onClick = {
+            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .onFailure { android.widget.Toast.makeText(context,"请在系统设置中搜索无障碍",android.widget.Toast.LENGTH_LONG).show() }
+        }) { Text("打开系统无障碍设置") }
+        TextButton(onClick = {
+            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", context.packageName, null))) }
+        }) { Text("应用详情与后台耗电设置") }
     }
 }
