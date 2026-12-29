@@ -34,7 +34,7 @@ class AgentService : Service() {
     override fun onCreate() {
         super.onCreate()
         notifications = getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(NotificationChannel(CHANNEL_RUN, "Running task", NotificationManager.IMPORTANCE_LOW))
+        notifications.createNotificationChannel(NotificationChannel(CHANNEL_RUN, "正在运行的任务", NotificationManager.IMPORTANCE_LOW))
         ResultNotification.createChannel(this)
     }
 

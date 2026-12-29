@@ -42,19 +42,19 @@ class Guard(
                 .getOrElse { Verdict("ask_user", "reviewer unavailable: ${it.message}") }
             when (verdict.decision) {
                 "approve" -> {
-                    log(LogKind.Info, "Auto-approved: ${verdict.reason}")
+                    log(LogKind.Info, "审核通过：${verdict.reason}")
                     return GuardDecision(true, "Approved by reviewer: ${verdict.reason}")
                 }
                 "deny" -> {
-                    log(LogKind.Error, "Auto-denied: ${verdict.reason}")
+                    log(LogKind.Error, "审核拒绝：${verdict.reason}")
                     return GuardDecision(false, "Denied by the safety reviewer: ${verdict.reason} Do not retry it; continue the task another way or finish.")
                 }
-                else -> log(LogKind.Info, "Reviewer asks the owner: ${verdict.reason}")
+                else -> log(LogKind.Info, "需要你确认：${verdict.reason}")
             }
         }
-        log(LogKind.Info, "Waiting for your approval: $action")
-        val approved = Approvals.ask(context, "Android Use wants to: ${action.take(80)}", "$action\n\nWhy: $reason")
-        log(if (approved) LogKind.Info else LogKind.Error, if (approved) "You approved it." else "You denied it (or didn't answer).")
+        log(LogKind.Info, "等待确认：$action")
+        val approved = Approvals.ask(context, "安卓助手请求：${action.take(80)}", "$action\n\n原因：$reason")
+        log(if (approved) LogKind.Info else LogKind.Error, if (approved) "你已允许。" else "已拒绝或未及时回复。")
         return if (approved) GuardDecision(true, "Approved by the owner.")
         else GuardDecision(false, "The owner denied this action. Do not retry it; continue the task another way or finish.")
     }

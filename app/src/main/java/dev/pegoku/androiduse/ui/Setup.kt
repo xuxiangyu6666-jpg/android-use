@@ -110,7 +110,7 @@ internal fun PhoneFrame(run: RunState) {
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
-            Image(bitmap.asImageBitmap(), "Last screen", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Image(bitmap.asImageBitmap(), "最后画面", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
             TouchMark(size = 28.dp, color = colors.onSurfaceVariant.copy(alpha = 0.4f))
         }
@@ -165,12 +165,12 @@ internal fun ApprovalCard(request: ApprovalRequest) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), color = colors.card, shape = MaterialTheme.shapes.large, border = BorderStroke(1.5.dp, colors.error.copy(alpha = 0.7f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Eyebrow("Approval needed", color = colors.error)
+            Eyebrow("需要确认", color = colors.error)
             Text(request.title, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
             Text(request.detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(shapes = ButtonDefaults.shapes(), onClick = { Approvals.answer(request.id, true) }) { Text("Approve") }
-                OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = { Approvals.answer(request.id, false) }) { Text("Deny") }
+                Button(shapes = ButtonDefaults.shapes(), onClick = { Approvals.answer(request.id, true) }) { Text("允许") }
+                OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = { Approvals.answer(request.id, false) }) { Text("拒绝") }
             }
         }
     }
@@ -201,10 +201,10 @@ internal fun SetupCard(shizuku: ShizukuState, tokens: CodexTokens?) {
     Surface(Modifier.fillMaxWidth(), color = colors.card, shape = MaterialTheme.shapes.large, border = hairline()) {
         Column {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Eyebrow("Setup · $done of 2 done", color = colors.primary)
-                Text("Two things before the first task", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+                Eyebrow("设置进度 · 已完成 $done/2", color = colors.primary)
+                Text("首次使用前，请完成以下两步", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
                 Text(
-                    "Shizuku lets the agent touch the screen. Your ChatGPT plan is the model.",
+                    "Shizuku 负责操作屏幕，模型使用你的 ChatGPT 套餐额度。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
@@ -243,16 +243,16 @@ internal fun StepRow(done: Boolean, title: String, status: String, actions: (@Co
 internal fun ShizukuStep(shizuku: ShizukuState) {
     val context = LocalContext.current
     when (shizuku) {
-        ShizukuState.Ready -> StepRow(done = true, title = "Shizuku", status = "Connected.")
-        ShizukuState.PermissionNeeded -> StepRow(done = false, title = "Shizuku", status = "Running, but Android Use isn't allowed to use it yet.") {
-            FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = ShizukuShell::requestPermission) { Text("Allow") }
+        ShizukuState.Ready -> StepRow(done = true, title = "Shizuku", status = "已连接。")
+        ShizukuState.PermissionNeeded -> StepRow(done = false, title = "Shizuku", status = "Shizuku 正在运行，请授权安卓助手使用。") {
+            FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = ShizukuShell::requestPermission) { Text("授权") }
         }
-        ShizukuState.NotRunning -> StepRow(done = false, title = "Shizuku", status = "Not running. Start it with wireless debugging or root, then come back.") {
+        ShizukuState.NotRunning -> StepRow(done = false, title = "Shizuku", status = "尚未运行。请通过无线调试或 Root 启动 Shizuku 后返回。") {
             FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = {
                 val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
                     ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
                 context.startActivity(launch)
-            }) { Text("Open Shizuku") }
+            }) { Text("打开 Shizuku") }
         }
     }
 }
@@ -268,24 +268,24 @@ internal fun SignInStep(tokens: CodexTokens?) {
         message = runCatching {
             val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
             CodexAuth.importAuthJson(text)
-            "Imported."
-        }.getOrElse { "Import failed: ${it.message}" }
+            "已导入。"
+        }.getOrElse { "导入失败：${it.message}" }
     }
 
     val pending = login
     when {
-        tokens != null -> StepRow(done = true, title = "ChatGPT", status = "Signed in as ${tokens.email ?: "unknown"}.")
-        pending != null -> StepRow(done = false, title = "ChatGPT", status = "Finish signing in in the browser. If the ChatGPT app opens instead or says your session ended, copy the link into a browser.") {
+        tokens != null -> StepRow(done = true, title = "ChatGPT", status = "已登录：${tokens.email ?: "未知账号"}")
+        pending != null -> StepRow(done = false, title = "ChatGPT", status = "请在浏览器中完成登录。如果跳转到了 ChatGPT 应用或提示会话过期，请将链接复制到浏览器打开。") {
             OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Sign-in link", pending.url))
-                message = "Link copied."
-            }) { Text("Copy link") }
-            TextButton(shapes = ButtonDefaults.shapes(), onClick = { pending.cancel() }) { Text("Cancel") }
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("登录链接", pending.url))
+                message = "已复制链接。"
+            }) { Text("复制链接") }
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = { pending.cancel() }) { Text("取消") }
         }
-        else -> StepRow(done = false, title = "ChatGPT", status = "Sign in with the account whose plan should be used.") {
+        else -> StepRow(done = false, title = "ChatGPT", status = "登录要使用其套餐额度的 ChatGPT 账号。") {
             FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = {
                 val started = runCatching { CodexAuth.startLogin() }.getOrElse {
-                    message = "Couldn't start sign-in: ${it.message}"
+                    message = "无法启动登录：${it.message}"
                     return@FilledTonalButton
                 }
                 login = started
@@ -295,15 +295,15 @@ internal fun SignInStep(tokens: CodexTokens?) {
                     message = runCatching { started.complete(); null }.getOrElse { it.message }
                     login = null
                 }
-            }) { Text("Sign in") }
-            OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Import auth.json") }
+            }) { Text("登录") }
+            OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("导入 auth.json") }
         }
     }
     message?.let {
         Text(
             it,
             style = MaterialTheme.typography.bodySmall,
-            color = if ("failed" in it || "Couldn't" in it) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if ("失败" in it || "无法" in it || "failed" in it || "Couldn't" in it) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 50.dp, end = 16.dp, bottom = 14.dp),
         )
     }
@@ -321,28 +321,28 @@ internal fun AccountCard(tokens: CodexTokens, shizukuReady: Boolean) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Eyebrow(tokens.plan?.let { "$it plan" } ?: "ChatGPT")
-                    Text(tokens.email ?: "Signed in", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Eyebrow(tokens.plan?.let { "$it 套餐" } ?: "ChatGPT")
+                    Text(tokens.email ?: "已登录", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 TextButton(shapes = ButtonDefaults.shapes(), 
                     onClick = { scope.launch { refreshing = true; CodexUsageStore.refresh(); refreshing = false } },
                     enabled = !refreshing,
-                ) { Text(if (refreshing) "Refreshing…" else "Refresh") }
+                ) { Text(if (refreshing) "刷新中…" else "刷新") }
             }
             Column(Modifier.padding(end = 8.dp, top = 10.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 val current = usage
                 if (current == null) {
-                    Hint("Usage hasn't loaded yet.")
+                    Hint("暂未获取到用量。")
                 } else {
                     listOfNotNull(current.primary, current.secondary).forEach { window -> UsageBar(window) }
-                    if (current.limitReached) Hint("Limit reached. Tasks will fail until it resets.", color = colors.error)
+                    if (current.limitReached) Hint("额度已用完，请在重置后再运行任务。", color = colors.error)
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).background(if (shizukuReady) colors.success else colors.error, CircleShape))
                 Spacer(Modifier.width(8.dp))
-                Hint(if (shizukuReady) "Shizuku connected" else "Shizuku not connected", modifier = Modifier.weight(1f))
-                TextButton(shapes = ButtonDefaults.shapes(), onClick = { CodexAuth.signOut(); CodexUsageStore.clear() }) { Text("Sign out") }
+                Hint(if (shizukuReady) "Shizuku 已连接" else "Shizuku 未连接", modifier = Modifier.weight(1f))
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { CodexAuth.signOut(); CodexUsageStore.clear() }) { Text("退出登录") }
             }
         }
     }
@@ -356,9 +356,9 @@ internal fun UsageBar(window: UsageWindow) {
     val tint = if (low) colors.error else colors.primary
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(if (window.label == "Weekly") "This week" else "Next ${window.label}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text("${window.leftPercent}% left", style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp), color = tint)
-            Text(" · resets in ${window.resetsIn()}", style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
+            Text(if (window.label == "Weekly") "本周" else "${window.label} 周期", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text("剩余 ${window.leftPercent}%", style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp), color = tint)
+            Text(" · ${window.resetsIn()} 后重置", style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp), color = colors.onSurfaceVariant)
         }
         LinearProgressIndicator(
             progress = { window.leftPercent / 100f },
@@ -418,16 +418,16 @@ internal fun AssistantCard(shizuku: ShizukuState) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Eyebrow(if (isDefault) "Default assistant" else "Assistant", color = if (isDefault) colors.success else colors.onSurfaceVariant)
-                    Text("Over any app", style = MaterialTheme.typography.titleMedium)
+                    Eyebrow(if (isDefault) "默认助手" else "助手", color = if (isDefault) colors.success else colors.onSurfaceVariant)
+                    Text("在任意应用上方唤起", style = MaterialTheme.typography.titleMedium)
                 }
                 TextButton(shapes = ButtonDefaults.shapes(), onClick = { context.startActivity(AssistantActivity.intent(context).putExtra(AssistantActivity.EXTRA_RESUMED, false)) }) {
-                    Text("Try it")
+                    Text("试一试")
                 }
             }
             Text(
-                if (isDefault) "Long-press Home to chat or ask for something over any app."
-                else "Replace Gemini: open Android Use over any app with long-press Home.",
+                if (isDefault) "长按主屏幕键，即可在任意应用上方提问或执行任务。"
+                else "设为默认助手后，长按主屏幕键即可唤起安卓助手。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
@@ -441,20 +441,20 @@ internal fun AssistantCard(shizuku: ShizukuState) {
                         } else null
                         isDefault = isDefaultAssistant(context)
                         if (!isDefault) {
-                            message = role?.output?.takeIf { it.isNotBlank() }?.let { "Couldn't set it automatically ($it). Pick Android Use as the digital assistant app." }
-                                ?: "Pick Android Use as the digital assistant app."
+                            message = role?.output?.takeIf { it.isNotBlank() }?.let { "自动设置失败（$it），请手动选择「安卓助手」。" }
+                                ?: "请将「安卓助手」设为默认数字助理。"
                             openAssistantSettings(context)
                         } else {
                             message = null
                         }
                     }
-                }) { Text("Make default assistant") }
+                }) { Text("设为默认助手") }
             }
             AnimatedVisibility(visible = isDefault && shizuku == ShizukuState.Ready) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Long-press power opens it too", style = MaterialTheme.typography.bodyLarge)
-                        Hint("Instead of the power menu. Some phone makers have their own setting for this.")
+                        Text("长按电源键也能唤起", style = MaterialTheme.typography.bodyLarge)
+                        Hint("此快捷方式会替代电源菜单。部分手机需要在系统中单独设置。")
                     }
                     Spacer(Modifier.width(16.dp))
                     Switch(checked = powerOpens, onCheckedChange = { enable ->
@@ -469,7 +469,7 @@ internal fun AssistantCard(shizuku: ShizukuState) {
                 }
             }
             // Android's own page for picking the digital assistant (switch back to Gemini, etc.).
-            OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = { openAssistantSettings(context) }) { Text("Change assistant") }
+            OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = { openAssistantSettings(context) }) { Text("更换助手") }
             message?.let { Hint(it) }
         }
     }

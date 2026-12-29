@@ -50,7 +50,7 @@ class SpeechInput(private val activity: ComponentActivity) {
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
-            Toast.makeText(activity, "Speech recognition isn't available on this device", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, "此设备不支持语音识别", Toast.LENGTH_LONG).show()
             return
         }
         val rec = recognizer ?: SpeechRecognizer.createSpeechRecognizer(activity).also { recognizer = it }
@@ -65,7 +65,7 @@ class SpeechInput(private val activity: ComponentActivity) {
                 listening = false
                 partial = ""
                 if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
-                    Toast.makeText(activity, "Speech language unavailable. Download the language on your phone or choose another in Settings > Voice input.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, "当前语言不可用，请下载语音包或在「设置 → 语音输入」中切换语言。", Toast.LENGTH_LONG).show()
                 }
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}

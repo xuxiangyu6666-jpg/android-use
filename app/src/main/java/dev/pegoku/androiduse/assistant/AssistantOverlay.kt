@@ -174,11 +174,11 @@ private fun Header(onDismiss: () -> Unit, onOpenApp: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Brand()
         Spacer(Modifier.weight(1f))
-        SmallAction(Icons.Outlined.OpenInFull, "Open in app", onClick = onOpenApp)
+        SmallAction(Icons.Outlined.OpenInFull, "在应用中打开", onClick = onOpenApp)
         Spacer(Modifier.width(6.dp))
-        SmallAction(Icons.Outlined.Refresh, "New chat", onClick = ChatEngine::newChat)
+        SmallAction(Icons.Outlined.Refresh, "新对话", onClick = ChatEngine::newChat)
         Spacer(Modifier.width(6.dp))
-        SmallAction(Icons.Outlined.KeyboardArrowDown, "Minimize", onClick = onDismiss)
+        SmallAction(Icons.Outlined.KeyboardArrowDown, "收起", onClick = onDismiss)
     }
 }
 
@@ -211,7 +211,7 @@ private fun Welcome(
                 TouchMark(size = 22.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "What should I do on your phone?",
+                    "需要我帮你做什么？",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -222,15 +222,15 @@ private fun Welcome(
             ) {
                 if (screen != null) {
                     ScreenChip(screen, sharing, onToggleScreen)
-                    Suggestion("What's on my screen?") { onSuggestion("What's on my screen?", true) }
+                    Suggestion("屏幕上有什么？") { onSuggestion("请用简体中文概括当前屏幕的内容，隐去账号、验证码和其他敏感信息。", true) }
                 }
-                Suggestion("Set a timer for 10 minutes") { onSuggestion("Set a timer for 10 minutes", false) }
-                Suggestion("What's the weather today?") { onSuggestion("What's the weather today?", false) }
-                Suggestion("Turn on do not disturb") { onSuggestion("Turn on do not disturb", false) }
+                Suggestion("计时 10 分钟") { onSuggestion("请设置 10 分钟计时器", false) }
+                Suggestion("今天天气怎么样？") { onSuggestion("今天天气怎么样？", false) }
+                Suggestion("打开勿扰模式") { onSuggestion("打开勿扰模式", false) }
             }
             if (chats.isNotEmpty()) {
                 Column(Modifier.padding(horizontal = 4.dp)) {
-                    Eyebrow("Recent", Modifier.padding(start = 12.dp, bottom = 4.dp))
+                    Eyebrow("最近对话", Modifier.padding(start = 12.dp, bottom = 4.dp))
                     chats.take(3).forEach { chat ->
                         RecentChatRow(chat, onOpen = { ChatEngine.open(chat.id) }, onDelete = { ChatEngine.delete(chat.id) })
                     }
@@ -257,7 +257,7 @@ private fun ScreenChip(screen: SharedScreen, selected: Boolean, onToggle: () -> 
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                if (selected) "Screen attached" else "Attach screen",
+                if (selected) "已附上屏幕" else "附上屏幕",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (selected) colors.onPrimaryContainer else colors.onSurface,
             )

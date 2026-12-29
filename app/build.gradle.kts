@@ -19,7 +19,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.pegoku.androiduse"
+        applicationId = "dev.pegoku.androiduse.cn"
         minSdk = 28
         targetSdk = 37
         versionCode = providers.gradleProperty("versionCode").orElse("2").get().toInt()

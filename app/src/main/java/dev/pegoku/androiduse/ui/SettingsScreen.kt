@@ -84,8 +84,8 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = { IconButton(shapes = IconButtonDefaults.shapes(), onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text("设置", style = MaterialTheme.typography.titleLarge) },
+                navigationIcon = { IconButton(shapes = IconButtonDefaults.shapes(), onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = page, scrolledContainerColor = page),
             )
         },
@@ -137,10 +137,10 @@ private fun Section(title: String, description: String? = null, content: @Compos
 @Composable
 private fun AppearanceSection() {
     val context = LocalContext.current
-    Section("Appearance") {
+    Section("外观") {
         SwitchRow(
-            title = "Match wallpaper colors",
-            description = "Take the colors from your wallpaper instead of Android Use's own.",
+            title = "使用壁纸配色",
+            description = "根据手机壁纸自动调整应用颜色。",
             checked = Appearance.wallpaperColors,
             onCheckedChange = { Appearance.setWallpaperColors(context, it) },
         )
@@ -177,13 +177,13 @@ private fun ModelsSection(settings: Settings) {
         models = withContext(Dispatchers.IO) { runCatching { CodexClient.models() }.getOrDefault(emptyList()) }
     }
 
-    Section("Models", "Both come from your ChatGPT plan.") {
+    Section("模型", "使用已登录的 ChatGPT 账号额度。") {
         ExposedDropdownMenuBox(expanded = menuOpen && models.isNotEmpty(), onExpandedChange = { menuOpen = it }) {
             OutlinedTextField(
                 value = model,
                 onValueChange = { model = it; settings.model = it },
-                label = { Text("Main model") },
-                supportingText = { Text("Takes over when a step fails or nothing changes. The only one allowed to finish a task.") },
+                label = { Text("主模型") },
+                supportingText = { Text("快速模型未启用时全程使用。启用后，主模型负责处理异常并确认任务结果。") },
                 trailingIcon = { if (models.isNotEmpty()) ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuOpen) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
@@ -202,19 +202,19 @@ private fun ModelsSection(settings: Settings) {
             OutlinedTextField(
                 value = fastModel,
                 onValueChange = { fastModel = it; settings.fastModel = it },
-                label = { Text("Fast model") },
-                placeholder = { Text("Leave empty to use the main model for everything") },
-                supportingText = { Text("Runs routine steps. The assistant chat also uses it.") },
+                label = { Text("快速模型") },
+                placeholder = { Text("留空，全程使用主模型") },
+                supportingText = { Text("用于常规操作和悬浮聊天。") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fastMenuOpen) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
             )
             ExposedDropdownMenu(expanded = fastMenuOpen, onDismissRequest = { fastMenuOpen = false }) {
                 DropdownMenuItem(
-                    text = { Text("Use main model") },
+                    text = { Text("使用主模型") },
                     onClick = { fastModel = ""; settings.fastModel = ""; fastMenuOpen = false },
                 )
-                (listOf(Settings.DEFAULT_FAST_MODEL) + models).distinct().forEach { slug ->
+                (listOf(Settings.DEFAULT_FAST_MODEL) + models).filter { it.isNotBlank() }.distinct().forEach { slug ->
                     DropdownMenuItem(
                         text = { Text(slug) },
                         onClick = { fastModel = slug; settings.fastModel = slug; fastMenuOpen = false },
@@ -224,9 +224,9 @@ private fun ModelsSection(settings: Settings) {
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Reasoning effort", style = MaterialTheme.typography.bodyLarge)
-            ChoiceRow(Settings.EFFORTS, effort, label = { it.replaceFirstChar(Char::uppercase) }, onSelect = { effort = it; settings.effort = it })
-            Hint("Low is fastest. Higher effort thinks longer on every step.")
+            Text("推理强度", style = MaterialTheme.typography.bodyLarge)
+            ChoiceRow(Settings.EFFORTS, effort, label = { when (it) { "low" -> "低"; "medium" -> "中"; "high" -> "高"; else -> it } }, onSelect = { effort = it; settings.effort = it })
+            Hint("适用于聊天和手机操作。低档响应更快，高档每步思考更久。")
         }
     }
 }
@@ -234,10 +234,10 @@ private fun ModelsSection(settings: Settings) {
 @Composable
 private fun AgentSection(settings: Settings) {
     var maxSteps by remember { mutableStateOf(settings.maxSteps.toFloat()) }
-    Section("Task limits") {
+    Section("任务限制") {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Initial steps per task", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text("每个任务的初始步数", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Text(maxSteps.roundToInt().toString(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 15.sp), color = MaterialTheme.colorScheme.primary)
             }
             Slider(
@@ -246,7 +246,7 @@ private fun AgentSection(settings: Settings) {
                 onValueChangeFinished = { settings.maxSteps = maxSteps.roundToInt() },
                 valueRange = 5f..300f,
             )
-            Hint("Each step is one model turn. A reviewer can approve extra steps, up to twice the initial total.")
+            Hint("每步调用一次模型。审核通过后可追加步数，累计最多为初始值的两倍。")
         }
     }
 }
@@ -256,14 +256,14 @@ private fun AgentSection(settings: Settings) {
 private fun VoiceInputSection(settings: Settings) {
     var language by remember { mutableStateOf(settings.speechLanguage) }
     var expanded by remember { mutableStateOf(false) }
-    Section("Voice input") {
+    Section("语音输入") {
         ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
             OutlinedTextField(
                 value = language.label,
                 onValueChange = {},
                 readOnly = true,
                 singleLine = true,
-                label = { Text("Speech-to-text language") },
+                label = { Text("语音识别语言") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                 modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
             )
@@ -283,9 +283,9 @@ private fun VoiceInputSection(settings: Settings) {
         }
         Hint(
             when {
-                language != SpeechLanguage.Automatic -> "Applies to the microphone in chat and the assistant overlay."
-                Build.VERSION.SDK_INT >= 34 -> "Android can switch between downloaded languages. If it picks the wrong one, choose a language above."
-                else -> "Automatic uses your phone’s default language on this Android version."
+                language != SpeechLanguage.Automatic -> "适用于对话和悬浮助手的麦克风。"
+                Build.VERSION.SDK_INT >= 34 -> "系统可在已下载的语言间切换。识别不准时，请手动选择语言。"
+                else -> "当前系统的自动模式使用手机默认语言。"
             },
         )
     }
@@ -294,13 +294,13 @@ private fun VoiceInputSection(settings: Settings) {
 @Composable
 private fun DesktopSection(settings: Settings) {
     var allowLocked by remember { mutableStateOf(settings.allowDesktopWhileLocked) }
-    Section("Virtual desktop") {
+    Section("虚拟桌面") {
         SwitchRow(
-            title = "Allow tasks while locked",
+            title = "允许锁屏时运行",
             description = if (allowLocked) {
-                "Desktop tasks can use your apps while the phone stays locked. Turning this off stops tasks using this permission."
+                "锁屏时仍可操作你的应用。关闭后，依赖此权限的任务将停止。"
             } else {
-                "Desktop tasks require an unlocked phone and stop when it locks."
+                "须解锁手机才能在虚拟桌面上运行任务，锁屏后任务会停止。"
             },
             checked = allowLocked,
             onCheckedChange = { allowLocked = it; settings.allowDesktopWhileLocked = it },
@@ -313,31 +313,31 @@ private fun SafetySection(settings: Settings) {
     var approvalMode by remember { mutableStateOf(settings.approvalMode) }
     var reviewerModel by remember { mutableStateOf(settings.reviewerModel) }
     var shellEnabled by remember { mutableStateOf(settings.shellEnabled) }
-    Section("Sensitive actions", "Shell commands and messages to people the task didn't name.") {
+    Section("敏感操作", "包括执行 Shell 命令，以及向任务未指明的人发送消息。") {
         ChoiceRow(
             listOf(Guard.MODE_AUTO, Guard.MODE_ASK), approvalMode,
-            label = { if (it == Guard.MODE_AUTO) "Review automatically" else "Always ask me" },
+            label = { if (it == Guard.MODE_AUTO) "自动审核" else "每次询问我" },
             onSelect = { approvalMode = it; settings.approvalMode = it },
         )
         Hint(
             if (approvalMode == Guard.MODE_AUTO) {
-                "A reviewer model checks each one against your task. Clear cases go through, unrelated or injected ones are blocked, and you're asked when it's unsure."
+                "审核模型会对照任务检查操作，允许明确相关的操作，拒绝无关操作和注入指令，无法判断时询问你。"
             } else {
-                "You get a notification for every one and nothing happens until you answer."
+                "每次敏感操作都会先通知你，确认后才会执行。"
             },
         )
         if (approvalMode == Guard.MODE_AUTO) {
             OutlinedTextField(
                 value = reviewerModel,
                 onValueChange = { reviewerModel = it; settings.reviewerModel = it },
-                label = { Text("Reviewer model") },
+                label = { Text("审核模型") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
         SwitchRow(
-            title = "Allow shell commands",
-            description = "Read-only queries are always allowed. This lets the agent change things with the shell after review. Destructive commands are always refused.",
+            title = "允许执行 Shell 命令",
+            description = "始终允许指定的只读查询。开启后，可在审核通过后通过命令修改设备。破坏性命令仍会被拦截。",
             checked = shellEnabled,
             onCheckedChange = { shellEnabled = it; settings.shellEnabled = it },
         )
@@ -348,17 +348,17 @@ private fun SafetySection(settings: Settings) {
 private fun ReportingSection(settings: Settings) {
     var reportEnabled by remember { mutableStateOf(settings.reportEnabled) }
     var reportChat by remember { mutableStateOf(settings.reportChat) }
-    Section("Report on WhatsApp") {
+    Section("WhatsApp 汇报") {
         SwitchRow(
-            title = "Send the outcome to a chat",
-            description = "After each task, the agent opens WhatsApp and posts \"Task done\" or \"Task failed\" with a summary.",
+            title = "向指定会话发送结果",
+            description = "每次任务结束后打开 WhatsApp，发送成功或失败状态及任务摘要。",
             checked = reportEnabled,
             onCheckedChange = { reportEnabled = it; settings.reportEnabled = it },
         )
         OutlinedTextField(
             value = reportChat,
             onValueChange = { reportChat = it; settings.reportChat = it },
-            label = { Text("Chat name") },
+            label = { Text("会话名称") },
             singleLine = true,
             enabled = reportEnabled,
             modifier = Modifier.fillMaxWidth(),
@@ -373,16 +373,16 @@ private fun MemorySection() {
     var newMemory by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
     Section(
-        "Memory",
-        "Things the agent learned: where settings live, how a task is done, what you told it. Every task and chat sees all of it.",
+        "记忆",
+        "保存你的偏好、设置位置和操作方法。每次聊天和执行任务都能读取这些内容。",
     ) {
         OutlinedTextField(
             value = newMemory,
             onValueChange = { newMemory = it },
-            placeholder = { Text("Something to remember, e.g. \"My work email is on the Outlook app\"") },
+            placeholder = { Text("例如：我说的 B 站就是哔哩哔哩") },
             trailingIcon = {
                 IconButton(shapes = IconButtonDefaults.shapes(), onClick = { MemoryStore.add(newMemory); newMemory = "" }, enabled = newMemory.isNotBlank()) {
-                    Icon(Icons.Default.Add, "Add memory")
+                    Icon(Icons.Default.Add, "添加记忆")
                 }
             },
             modifier = Modifier.fillMaxWidth(),
@@ -390,7 +390,7 @@ private fun MemorySection() {
         if (memories.isEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Outlined.Lightbulb, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Hint("Nothing yet. Tasks save what worked, and what you tell them, for next time.")
+                Hint("暂无记忆。助手可以记住你的偏好和成功的操作方法。")
             }
         } else {
             Column {
@@ -399,16 +399,16 @@ private fun MemorySection() {
                     MemoryRow(memory)
                 }
             }
-            OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = { confirmClear = true }) { Text("Forget everything", color = MaterialTheme.colorScheme.error) }
+            OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = { confirmClear = true }) { Text("清空记忆", color = MaterialTheme.colorScheme.error) }
         }
     }
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Forget everything?") },
-            text = { Text("All ${memories.size} memories will be deleted. Tasks start learning again from scratch.") },
-            confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { MemoryStore.clear(); confirmClear = false }) { Text("Forget", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { confirmClear = false }) { Text("Keep") } },
+            title = { Text("清空所有记忆？") },
+            text = { Text("将删除全部 ${memories.size} 条记忆，此操作无法撤销。") },
+            confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { MemoryStore.clear(); confirmClear = false }) { Text("清空", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { confirmClear = false }) { Text("保留") } },
         )
     }
 }
@@ -421,8 +421,8 @@ private fun MemoryRow(memory: Memory) {
         if (editing) {
             OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().padding(end = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
-                Button(shapes = ButtonDefaults.shapes(), onClick = { MemoryStore.update(memory.id, text); editing = false }, enabled = text.isNotBlank()) { Text("Save") }
-                TextButton(shapes = ButtonDefaults.shapes(), onClick = { text = memory.text; editing = false }) { Text("Cancel") }
+                Button(shapes = ButtonDefaults.shapes(), onClick = { MemoryStore.update(memory.id, text); editing = false }, enabled = text.isNotBlank()) { Text("保存") }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { text = memory.text; editing = false }) { Text("取消") }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -430,8 +430,8 @@ private fun MemoryRow(memory: Memory) {
                     memory.app?.let { Eyebrow(it, color = MaterialTheme.colorScheme.primary) }
                     Text(memory.text, style = MaterialTheme.typography.bodyMedium)
                 }
-                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { editing = true }) { Icon(Icons.Default.Edit, "Edit", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { MemoryStore.remove(memory.id) }) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { editing = true }) { Icon(Icons.Default.Edit, "编辑", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { MemoryStore.remove(memory.id) }) { Icon(Icons.Default.Delete, "删除", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }
@@ -450,17 +450,17 @@ private fun DiagnosticsSection() {
             val chats = ChatStore.chats.value.toList()
             result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val output = context.contentResolver.openOutputStream(uri, "w") ?: error("Cannot open export file")
+                    val output = context.contentResolver.openOutputStream(uri, "w") ?: error("无法打开导出文件")
                     RunTraceStore.export(output, chats)
-                }.fold({ "Export saved." }, { "Export failed: ${it.message}" })
+                }.fold({ "已保存导出文件。" }, { "导出失败：${it.message}" })
             }
             exporting = false
         }
     }
-    Section("Diagnostics", "Export saved chats and the last 30 action traces to analyze delays and navigation loops.") {
-        Hint("Includes private chat text, screen text and action arguments. Review before sharing. Detailed traces are only available for new runs.")
+    Section("诊断", "导出聊天记录和最近 30 次操作日志，用于排查延迟和重复操作。") {
+        Hint("内容可能包含私人聊天、屏幕文字及操作参数，分享前请检查。仅新任务有详细记录。")
         OutlinedButton(shapes = ButtonDefaults.shapes(), enabled = !exporting, onClick = { launcher.launch("android-use-diagnostics-${System.currentTimeMillis()}.zip") }) {
-            Text(if (exporting) "Exporting…" else "Export chats and actions")
+            Text(if (exporting) "正在导出…" else "导出聊天和操作记录")
         }
         result?.let { Hint(it) }
     }

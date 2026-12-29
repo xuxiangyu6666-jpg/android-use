@@ -63,7 +63,7 @@
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
-            android:taskAffinity="dev.pegoku.androiduse.assistant"
+            android:taskAffinity="${applicationId}.assistant"
             android:theme="@style/Theme.AndroidUse.Assistant"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

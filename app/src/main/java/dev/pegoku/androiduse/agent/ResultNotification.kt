@@ -26,7 +26,7 @@ object ResultNotification {
 
     fun createChannel(context: Context) {
         context.getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "Task results", NotificationManager.IMPORTANCE_DEFAULT))
+            .createNotificationChannel(NotificationChannel(CHANNEL, "任务结果", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun show(context: Context, task: String, result: AgentResult) {
@@ -39,18 +39,18 @@ object ResultNotification {
     }
 
     fun build(context: Context, task: String, result: AgentResult): Notification {
-        val title = if (result.success) "Done: ${clip(task, 60)}" else "Couldn't finish: ${clip(task, 60)}"
+        val title = if (result.success) "已完成：${clip(task, 60)}" else "未完成：${clip(task, 60)}"
         val reply = Notification.Action.Builder(
-            null, "Reply",
+            null, "回复",
             PendingIntent.getBroadcast(
                 context, 20,
                 Intent(context, Receiver::class.java).setAction(ACTION_REPLY),
                 // Mutable so the system can attach the typed reply.
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ),
-        ).addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Follow up or give feedback").build()).build()
+        ).addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("追问或提供反馈").build()).build()
         val newChat = Notification.Action.Builder(
-            null, "New chat",
+            null, "新对话",
             PendingIntent.getBroadcast(
                 context, 21,
                 Intent(context, Receiver::class.java).setAction(ACTION_NEW_CHAT),
